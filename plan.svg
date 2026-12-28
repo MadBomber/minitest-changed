@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa4b2"/>
+    </marker>
+  </defs>
+
+  <!-- Row 1: the full run -->
+  <text x="20" y="28" fill="#9aa4b2" font-size="12">FULL RUN (nightly, and before every merge)</text>
+
+  <rect x="20" y="42" width="200" height="92" rx="8" fill="#12324a" stroke="#4aa3df" stroke-width="1.5"/>
+  <text x="120" y="66" fill="#e6edf3" text-anchor="middle" font-weight="bold">1. Record</text>
+  <text x="120" y="86" fill="#c9d4df" text-anchor="middle">Minitest hooks around</text>
+  <text x="120" y="103" fill="#c9d4df" text-anchor="middle">each test: lines run,</text>
+  <text x="120" y="120" fill="#c9d4df" text-anchor="middle">files read</text>
+
+  <rect x="270" y="42" width="200" height="92" rx="8" fill="#12324a" stroke="#4aa3df" stroke-width="1.5"/>
+  <text x="370" y="66" fill="#e6edf3" text-anchor="middle" font-weight="bold">2. Merge</text>
+  <text x="370" y="86" fill="#c9d4df" text-anchor="middle">one record per process</text>
+  <text x="370" y="103" fill="#c9d4df" text-anchor="middle">into one map, stamped</text>
+  <text x="370" y="120" fill="#c9d4df" text-anchor="middle">with its commit</text>
+
+  <rect x="520" y="42" width="200" height="92" rx="8" fill="#3a2f12" stroke="#e0b341" stroke-width="1.5"/>
+  <text x="620" y="66" fill="#e6edf3" text-anchor="middle" font-weight="bold">The map (JSON)</text>
+  <text x="620" y="86" fill="#c9d4df" text-anchor="middle">test file → source files</text>
+  <text x="620" y="103" fill="#c9d4df" text-anchor="middle">boot files, load-time lines</text>
+  <text x="620" y="120" fill="#c9d4df" text-anchor="middle">recorded commit</text>
+
+  <line x1="220" y1="88" x2="268" y2="88" stroke="#9aa4b2" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="470" y1="88" x2="518" y2="88" stroke="#9aa4b2" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Row 2: the selective run -->
+  <text x="20" y="196" fill="#9aa4b2" font-size="12">SELECTIVE RUN (while working on a branch)</text>
+
+  <rect x="20" y="210" width="200" height="92" rx="8" fill="#2c1f45" stroke="#a77bf3" stroke-width="1.5"/>
+  <text x="120" y="234" fill="#e6edf3" text-anchor="middle" font-weight="bold">git diff</text>
+  <text x="120" y="254" fill="#c9d4df" text-anchor="middle">merge base of the branch</text>
+  <text x="120" y="271" fill="#c9d4df" text-anchor="middle">to the working tree,</text>
+  <text x="120" y="288" fill="#c9d4df" text-anchor="middle">untracked files included</text>
+
+  <rect x="270" y="210" width="200" height="92" rx="8" fill="#123a26" stroke="#4ec98a" stroke-width="1.5"/>
+  <text x="370" y="234" fill="#e6edf3" text-anchor="middle" font-weight="bold">3. Predict</text>
+  <text x="370" y="254" fill="#c9d4df" text-anchor="middle">rules, first match wins;</text>
+  <text x="370" y="271" fill="#c9d4df" text-anchor="middle">a change the map cannot</text>
+  <text x="370" y="288" fill="#c9d4df" text-anchor="middle">explain selects everything</text>
+
+  <rect x="520" y="210" width="200" height="92" rx="8" fill="#123a26" stroke="#4ec98a" stroke-width="1.5"/>
+  <text x="620" y="234" fill="#e6edf3" text-anchor="middle" font-weight="bold">4. Run</text>
+  <text x="620" y="254" fill="#c9d4df" text-anchor="middle">the selected test files,</text>
+  <text x="620" y="271" fill="#c9d4df" text-anchor="middle">with the project's own</text>
+  <text x="620" y="288" fill="#c9d4df" text-anchor="middle">test command</text>
+
+  <line x1="220" y1="256" x2="268" y2="256" stroke="#9aa4b2" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="470" y1="256" x2="518" y2="256" stroke="#9aa4b2" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M620,134 L620,172 L370,172 L370,208" fill="none" stroke="#e0b341" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+  <text x="495" y="165" fill="#e0b341" text-anchor="middle" font-size="12">read</text>
+
+  <!-- Compare -->
+  <rect x="770" y="126" width="190" height="92" rx="8" fill="#451a1a" stroke="#ef6b6b" stroke-width="1.5"/>
+  <text x="865" y="150" fill="#e6edf3" text-anchor="middle" font-weight="bold">5. Compare</text>
+  <text x="865" y="170" fill="#c9d4df" text-anchor="middle">failures of a full run</text>
+  <text x="865" y="187" fill="#c9d4df" text-anchor="middle">against the prediction:</text>
+  <text x="865" y="204" fill="#c9d4df" text-anchor="middle">a miss is an escape</text>
+
+  <path d="M720,256 L865,256 L865,220" fill="none" stroke="#9aa4b2" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M720,70 L865,70 L865,124" fill="none" stroke="#9aa4b2" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Legend -->
+  <rect x="20" y="352" width="14" height="14" rx="3" fill="#12324a" stroke="#4aa3df"/>
+  <text x="42" y="364" fill="#c9d4df">recording</text>
+  <rect x="130" y="352" width="14" height="14" rx="3" fill="#3a2f12" stroke="#e0b341"/>
+  <text x="152" y="364" fill="#c9d4df">stored data</text>
+  <rect x="250" y="352" width="14" height="14" rx="3" fill="#2c1f45" stroke="#a77bf3"/>
+  <text x="272" y="364" fill="#c9d4df">input from git</text>
+  <rect x="390" y="352" width="14" height="14" rx="3" fill="#123a26" stroke="#4ec98a"/>
+  <text x="412" y="364" fill="#c9d4df">selection and run</text>
+  <rect x="550" y="352" width="14" height="14" rx="3" fill="#451a1a" stroke="#ef6b6b"/>
+  <text x="572" y="364" fill="#c9d4df">safety check</text>
+  <text x="20" y="398" fill="#9aa4b2" font-size="12">The selective run never replaces the full run before a merge. Compare measures how far the selection can be trusted.</text>
+</svg>
