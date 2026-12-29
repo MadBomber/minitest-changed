@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-28
+
+### Fixed
+
+- A test that a base class's macro defines in a subclass is credited to the
+  subclass's file. Its block is written in the base class's file, and that
+  was where it was credited. The recorder now watches which files open each
+  test class, so a class reopened in several test files still keeps each
+  file's tests apart. Record a new map to get the corrected crediting. (#5)
+- A changed test file also selects the test files that ran its code. Before,
+  a change to a shared base class in a test file selected that file alone.
+  A deleted test file that other tests used selects those tests.
+
+## [0.0.2] - 2026-12-28
+
 ### Fixed
 
 - Recording no longer refuses a suite in which a test runs another test inside
@@ -10,16 +25,6 @@
   file of the class that runs it, not to the file the method is written in.
   Before, a change could select the base class's file alone, which runs none
   of the inherited tests. Record a new map to get the corrected crediting. (#2)
-- A test that a base class's macro defines in a subclass is credited to the
-  subclass's file. Its block is written in the base class's file, and that
-  was where it was credited. The recorder now watches which files open each
-  test class, so a class reopened in several test files still keeps each
-  file's tests apart. Record a new map to get the corrected crediting. (#5)
-- A changed test file also selects the test files that ran its code. Before,
-  a change to a shared base class in a test file selected that file alone.
-  A deleted test file that other tests used selects those tests.
-- A removed line starting with `-- a/` was read as a file header in a diff.
-- `replay` printed a git error for a commit without a parent.
 
 ### Added
 
