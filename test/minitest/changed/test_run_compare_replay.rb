@@ -217,6 +217,16 @@ class TestReplay < Minitest::Test
     assert_match(/^commits: 1  median_share: 0\.4  fallbacks: 0  fallback_rate: 0\.0$/, out)
   end
 
+  def test_the_first_commit_is_compared_with_an_empty_tree
+    out, status = cli(@project, "replay", "--all-commits", "--format", "json")
+    assert status.success?, out
+    row = JSON.parse(out).fetch("rows").first
+
+    assert_equal "initial", row["subject"]
+    assert_operator row["changed"], :>, 10, "every file of the first commit is a change"
+    refute_match(/git .* failed/, row["reason"].to_s)
+  end
+
   def test_no_commits_to_replay_reports_none
     out, status = cli(@project, "replay")
 

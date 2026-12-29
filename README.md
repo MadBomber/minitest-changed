@@ -277,7 +277,13 @@ everything.
   either selects everything (rule 9) or, if it matches `unmapped_ok`, nothing.
   The second case is how a failure can escape.
 - **Load-time code costs selectivity.** Changes to constants, class bodies and
-  other lines that run at boot select everything.
+  other lines that run at boot select everything. A `def` line runs at boot too,
+  so a method written on one line (`def name = ...`) is a boot line as a whole,
+  and editing its body selects everything.
+- **Running the gem on its own code needs two things.** Coverage must start
+  before the gem's files load, and the gem's own tests must not pass the
+  recording switch on to subprocesses. `test/test_helper.rb` and
+  `.minitest-changed.yml` in this repository show both.
 - **The map describes one commit.** It stays safe as it ages, but selects more.
   Record again regularly, for example in a nightly full run, and share the map
   as a build artifact instead of committing it.

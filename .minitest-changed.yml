@@ -1,0 +1,31 @@
+# minitest-changed, run on itself.
+
+base_branch: main
+
+# Most of this gem's tests run the sample project in test/fixtures/sample through
+# bin/minitest-changed in subprocesses. Coverage in the test process does not see
+# code that runs in a subprocess, so the map cannot tell which of those tests a
+# change to lib/ affects. This rule says it: any change to the gem's code, its
+# executable or the sample project selects every test that starts a subprocess.
+# The map still adds the in-process tests that used the changed file.
+rules:
+  - files: ["lib/**", "bin/**", "test/fixtures/**"]
+    tests:
+      - test/minitest/test_changed.rb
+      - test/minitest/changed/test_predictor.rb
+      - test/minitest/changed/test_recording.rb
+      - test/minitest/changed/test_run_compare_replay.rb
+
+# Files that no test depends on.
+unmapped_ok:
+  - "**/*.md"
+  - "LICENSE*"
+  - ".gitignore"
+  - "*.svg"
+  - ".envrc"
+  - ".loki"
+  - ".rubocop.yml"
+  - ".reek.yml"
+  - "sig/**"
+  - "gemfiles/**"
+  - "Rakefile"

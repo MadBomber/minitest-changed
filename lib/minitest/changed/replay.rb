@@ -54,7 +54,7 @@ module Minitest
 
       def predict(sha, subject = "")
         row = Row.for(sha, subject)
-        parent = "#{sha}^1"
+        parent = git.parent(sha)
         changes = Diff.new(git).changes(from: parent, to: sha)
         sources = Predictor::Sources.new(git, from: parent, to: sha)
         row.fill(changes.size, Predictor.new(config: config, map: map, changes: changes, sources: sources).predict)

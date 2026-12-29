@@ -7,6 +7,9 @@ module Minitest
   module Changed
     # The few git commands the gem needs, run in the project root.
     class Git
+      # The object git gives every repository for a tree with no files.
+      EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
       attr_reader :root
 
       def initialize(root)
@@ -34,6 +37,13 @@ module Minitest
       def resolve(rev) = run("rev-parse", "--verify", "#{rev}^{commit}").strip
 
       def commit_time(rev) = run("show", "-s", "--format=%cI", rev).strip
+
+      # What a commit is compared with to see what it changed: its first parent, or
+      # for a commit without one, the empty tree.
+      def parent(sha)
+        first = "#{sha}^1"
+        commit?(first) ? first : EMPTY_TREE
+      end
 
       def merge_base(left, right) = run("merge-base", left, right).strip
 

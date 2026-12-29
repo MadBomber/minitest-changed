@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "hunks"
+
 module Minitest
   module Changed
     # Files changed between a commit and the working tree (or another commit).
@@ -34,8 +36,9 @@ module Minitest
       # Old lines of a file the diff has no hunk for. Otherwise unknown (nil): a binary file or a mode change.
       NO_HUNK = { added: [], renamed: [] }.freeze
 
-      FILE_HEADER = %r{\A--- (?:a/(.*)|/dev/null)$}
-      HUNK_HEADER = /\A@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/
+      # The prefixes are named so that a user's diff.noprefix or diff.mnemonicPrefix
+      # setting cannot change the "--- a/path" line FILE_HEADER reads.
+      HUNK_OPTIONS = %w[-U0 -M --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/].freeze
 
       attr_reader :git
 
@@ -46,7 +49,7 @@ module Minitest
       # Changes from `from` to `to`; with `to` nil, to the working tree plus untracked files.
       def changes(from:, to: nil, scope: :map)
         revs = [from, to].compact
-        hunks = Diff.parse_hunks(git.run("diff", "-U0", "-M", "--no-color", "--no-ext-diff", *revs, "--"))
+        hunks = Diff.parse_hunks(git.run("diff", *HUNK_OPTIONS, *revs, "--"))
         entries = Diff.parse_name_status(git.run("diff", "--name-status", "-z", "-M", "--no-color", *revs, "--"))
         list = entries.map { |entry| change_for(entry, hunks, scope) }
         list.concat(untracked(scope)) unless to
@@ -106,24 +109,9 @@ module Minitest
       def self.pair_entry(status, old, new) = [status, (old if status == :renamed), new]
 
       # `git diff -U0` output into { old_path => [touched old line numbers] }.
-      def self.parse_hunks(output)
-        result = Hash.new { |hash, path| hash[path] = Set.new }
-        current = nil
-        output.each_line do |line|
-          if (header = line.match(FILE_HEADER))
-            current = header[1]&.chomp&.delete_suffix("\t")
-          elsif current && (hunk = line.match(HUNK_HEADER))
-            result[current].merge(hunk_lines(hunk[1].to_i, (hunk[2] || 1).to_i))
-          end
-        end
-        result.transform_values { |set| set.to_a.sort }
-      end
+      def self.parse_hunks(output) = Hunks.parse(output)
 
-      # The old line numbers a hunk header names. A pure insertion after line n touches n
-      # and n + 1, so code added next to a line that ran at boot counts as touching it.
-      def self.hunk_lines(start, count)
-        count.zero? ? [start, start + 1] : (start...(start + count)).to_a
-      end
+      def self.hunk_lines(start, count) = Hunks.lines(start, count)
     end
   end
 end

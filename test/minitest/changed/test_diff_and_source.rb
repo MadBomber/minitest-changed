@@ -23,6 +23,35 @@ class TestDiffAndSource < Minitest::Test
     assert_equal({ "lib/a.rb" => [3, 4, 10, 20, 21] }, Diff.parse_hunks(output))
   end
 
+  def test_a_removed_line_that_looks_like_a_file_header_is_not_one
+    output = <<~DIFF
+      diff --git a/db/q.sql b/db/q.sql
+      --- a/db/q.sql
+      +++ b/db/q.sql
+      @@ -3 +3 @@
+      --- a/old note
+      +-- new note
+      @@ -9 +9 @@
+      -x
+      +y
+    DIFF
+
+    assert_equal({ "db/q.sql" => [3, 9] }, Diff.parse_hunks(output))
+  end
+
+  def test_a_binary_file_has_no_hunks_and_does_not_take_the_next_files
+    output = <<~DIFF
+      diff --git a/logo.png b/logo.png
+      Binary files a/logo.png and b/logo.png differ
+      diff --git a/lib/a.rb b/lib/a.rb
+      --- a/lib/a.rb
+      +++ b/lib/a.rb
+      @@ -2 +2 @@
+    DIFF
+
+    assert_equal({ "lib/a.rb" => [2] }, Diff.parse_hunks(output))
+  end
+
   def test_name_status_reads_renames_and_plain_changes
     output = "M\0lib/a.rb\0R087\0lib/old.rb\0lib/new.rb\0A\0lib/b.rb\0D\0lib/c.rb\0"
 

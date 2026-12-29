@@ -1,5 +1,12 @@
 # frozen_string_literal: true
 
+# When this gem records its own suite, coverage has to be running before the gem's
+# own files load, or the map would hold none of them. The gem then uses this coverage.
+unless ENV.fetch("MINITEST_CHANGED_RECORD", "").empty?
+  require "coverage"
+  Coverage.start(lines: true) unless Coverage.running?
+end
+
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "minitest/changed"
 require "minitest/changed/cli"
@@ -35,8 +42,16 @@ module SampleProject
   module Helpers
     module_function
 
+    # For every subprocess. The two switches are cleared so that, when this gem's own
+    # suite is being recorded or compared, the sample project's runs do not write into
+    # this gem's record directory or failure log.
     def env
-      { "RUBYLIB" => File.join(GEM_ROOT, "lib"), "MT_CPU" => "1" }
+      {
+        "RUBYLIB" => File.join(GEM_ROOT, "lib"),
+        "MT_CPU" => "1",
+        Minitest::Changed::Recorder::ENV_KEY => nil,
+        Minitest::Changed::FailureLog::ENV_KEY => nil
+      }
     end
 
     def sh(dir, *command, env: {})
