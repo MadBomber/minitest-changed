@@ -238,7 +238,7 @@ released.
 
 The whole suite is 64 runs and passes on Minitest 6.1 (`bundle exec rake test`)
 and on Minitest 5 (`BUNDLE_GEMFILE=gemfiles/minitest5.gemfile bundle exec rake
-test`), on Ruby 4.1.0. The work is committed and pushed on `develop`.
+test`), on Ruby 4.1.0. The work is committed and pushed on `develop` and `main`.
 
 Phase 5 is the same measurement as Phase 0. No Phase 0 result is recorded
 here, so for now there is no earlier result to compare with.
@@ -273,14 +273,13 @@ here, so for now there is no earlier result to compare with.
 
 ## 10. What is left
 
-1. Merge `develop` into `main`.
-2. Phase 5 on HTMseek: write its `.minitest-changed.yml` (rules for the
+1. Phase 5 on HTMseek: write its `.minitest-changed.yml` (rules for the
    recordings, the JavaScript tests and the two plugin sets), record a map, run
    `replay` over the last 50 merges into `develop`, then a week of `compare`
    beside full runs.
-3. `Strategies::FileReads`, if the declared rules for recordings turn out to be
+2. `Strategies::FileReads`, if the declared rules for recordings turn out to be
    too coarse in that trial.
-4. Measure what recording costs in run time on HTMseek.
-5. Write the measured median selection and fallback rate into the README.
-6. Decide whether to publish to RubyGems. Until then the README installs from
+3. Measure what recording costs in run time on HTMseek.
+4. Write the measured median selection and fallback rate into the README.
+5. Decide whether to publish to RubyGems. Until then the README installs from
    `github: "MadBomber/minitest-changed"`.
