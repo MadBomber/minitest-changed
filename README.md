@@ -308,8 +308,6 @@ from the sibling `dev` repository:
 $ asgard quality
 ```
 
-`PLAN.md` holds the design and the remaining work.
-
 ## Contributing
 
 Bug reports and pull requests are welcome on GitHub at

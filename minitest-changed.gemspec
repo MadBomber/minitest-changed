@@ -27,7 +27,7 @@ Gem::Specification.new do |spec|
   spec.files = IO.popen(%w[git ls-files -z], chdir: __dir__, err: IO::NULL) do |ls|
     ls.readlines("\x0", chomp: true).reject do |f|
       (f == gemspec) ||
-        f.start_with?(*%w[gemfiles/Gemfile .gitignore test/ PLAN.md plan.svg])
+        f.start_with?(*%w[gemfiles/ Gemfile .gitignore test/ plan.svg .envrc .loki .reek.yml .rubocop.yml .minitest-changed.yml])
     end
   end
   spec.bindir = "bin"
