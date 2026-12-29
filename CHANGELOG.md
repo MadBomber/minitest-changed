@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-29
+
 ### Fixed
 
 Each of these let a failing test stay out of a selection. Record a new map
