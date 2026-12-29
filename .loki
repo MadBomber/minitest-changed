@@ -1,0 +1,41 @@
+# frozen_string_literal: true
+# minitest-changed — run only the Minitest test files a change can affect.
+#
+# Asgard task file. The shared MadBomber gem tasks come from madbomber/dev,
+# found by walking up from this directory (so no relative paths to keep):
+#   gem_tasks.loki  console, build, install, release
+#   quality.loki    test, test_verbose (bundle exec minitest), quality (every *_check gate
+#                   in parallel), test_check, rubocop_check, ...
+#   git.loki        push, pull, fetch
+# Run `asgard help` for the full list.
+
+require "shellwords"
+
+import_up "dev/gem_tasks.loki"
+import_up "dev/quality.loki"
+import_up "dev/git.loki"
+
+class Tasks
+  @@gem_name ||= "minitest-changed".freeze
+
+  header "minitest-changed v#{gem_version} — run only the test files a change can affect"
+
+  # The gem's own tests. test/fixtures/sample holds a sample project with test
+  # files of its own; the gem's tests run those in subprocesses, so the shared
+  # default (every test/**/{test_*,*_test}.rb) must not pick them up.
+  TEST_DIR = "test/minitest"
+
+  # Defined after the imports, so this replaces the shared helper of the same name.
+  no_commands do
+    # Pure: the minitest command, limited to TEST_DIR unless +args+ name a path.
+    def minitest_command(args = [], verbose: false)
+      paths = args.any? { File.exist?(it) } ? [] : [TEST_DIR]
+      ["bundle exec minitest", ("--verbose" if verbose), *paths, *args.map { Shellwords.escape(it) }].compact.join(" ")
+    end
+  end
+
+  desc "Run minitest-changed from this checkout (pass-through args, e.g. asgard changed predict --format explain)"
+  def changed(*args)
+    sh "bundle exec bin/minitest-changed #{args.map(&:shellescape).join(' ')}".rstrip
+  end
+end

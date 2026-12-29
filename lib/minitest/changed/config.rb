@@ -69,8 +69,12 @@ module Minitest
       def record_excluded?(path) = match?(record_exclude, path)
 
       def match?(globs, path)
-        Array(globs).any? { |glob| File.fnmatch?(glob, path, GLOB_FLAGS) }
+        Array(globs).any? { |glob| File.fnmatch?(self.class.expand_glob(glob), path, GLOB_FLAGS) }
       end
+
+      # A glob ending in "/**" means everything below that directory, at any depth.
+      # File.fnmatch? alone reads a trailing "**" as one path level.
+      def self.expand_glob(glob) = glob.end_with?("/**") ? "#{glob}/*" : glob
 
       # Every test file in the project, relative to the root, sorted.
       def test_files
@@ -79,7 +83,7 @@ module Minitest
 
       def expand_tests(globs)
         all = test_files
-        Array(globs).flat_map { |glob| all.select { |file| File.fnmatch?(glob, file, GLOB_FLAGS) } }.uniq.sort
+        Array(globs).flat_map { |glob| all.select { |file| match?(glob, file) } }.uniq.sort
       end
 
       def always_run_tests = expand_tests(always_run)

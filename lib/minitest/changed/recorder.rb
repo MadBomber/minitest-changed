@@ -120,7 +120,7 @@ module Minitest
       def fail_with(message)
         unless @error
           @error = message
-          warn "minitest-changed: #{message}"
+          $stderr.puts "minitest-changed: #{message}"
         end
         yield
       end

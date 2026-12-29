@@ -18,7 +18,7 @@ module Minitest
         config ||= Config.load
         rec = Recorder.new(config: config, dir: dir)
         if rec.start == :started && late
-          warn "minitest-changed: coverage started after the project's code loaded, so the map " \
+          $stderr.puts "minitest-changed: coverage started after the project's code loaded, so the map " \
                "will miss it. Require \"minitest/changed\" at the top of test/test_helper.rb."
         end
         self.recorder = rec
