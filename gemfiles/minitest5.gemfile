@@ -1,0 +1,12 @@
+# frozen_string_literal: true
+
+# Runs the gem's tests on Minitest 5:
+#   BUNDLE_GEMFILE=gemfiles/minitest5.gemfile bundle exec rake test
+
+source "https://rubygems.org"
+
+gemspec path: ".."
+
+gem "minitest", "~> 5.16"
+gem "rake", ">= 13.0"
+gem "simplecov", require: false

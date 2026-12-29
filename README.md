@@ -1,39 +1,307 @@
-# Miniteset::Crystalball
+# minitest-changed
 
-TODO: Delete this and the text below, and describe your gem
+Run only the Minitest test files a change can affect.
 
-Welcome to your new gem! In this directory, you'll find the files you need to be able to package up your Ruby library into a gem. Put your Ruby code in the file `lib/miniteset/crystalball`. To experiment with that code, run `bin/console` for an interactive prompt.
+`minitest-changed` records, during one full run of the suite, which project files
+each test file executes. Later it compares a git diff with that record (the
+*map*) and selects the test files the change can affect. When a change cannot be
+explained by the map, it selects the whole suite.
+
+It is meant for the loop of working on a branch. It does not replace the full
+run before a merge; the `compare` command measures how far the selection can be
+trusted.
+
+The idea comes from [crystalball](https://github.com/toptal/crystalball), which
+does this for RSpec.
+
+## Status
+
+Version 0.0.1, not yet published to RubyGems. Recording, prediction and the six
+commands below are implemented and tested against a small sample project, on
+Minitest 5 and Minitest 6. The gem has not yet been measured on a large suite,
+so this README makes no claim about how much time it saves. `replay` and
+`compare` are the tools for measuring that on your own project.
+
+## Requirements
+
+- Ruby 3.2 or later
+- Minitest 5.16 or later, below 7
+- A git repository
 
 ## Installation
 
-TODO: Replace `UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG` with your gem name right after releasing it to RubyGems.org. Please do not do it earlier due to security reasons. Alternatively, replace this section with instructions to install your gem from git if you don't plan to release to RubyGems.org.
+Add the gem to the test group of the project's Gemfile:
 
-Install the gem and add to the application's Gemfile by executing:
-
-```bash
-bundle add UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+```ruby
+group :test do
+  gem "minitest-changed", github: "MadBomber/minitest-changed"
+end
 ```
 
-If bundler is not being used to manage dependencies, install the gem by executing:
+Then require it at the top of `test/test_helper.rb`, before the project's own
+code is loaded:
 
-```bash
-gem install UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+```ruby
+require "minitest/changed"
+require_relative "../lib/my_project"
+require "minitest/autorun"
 ```
 
-## Usage
+The position matters. Recording uses Ruby's line coverage, and coverage only
+counts files loaded after it starts. If SimpleCov is in use, start SimpleCov
+first; the gem then uses the coverage SimpleCov started and both keep working.
 
-TODO: Write usage instructions here
+When recording is off, requiring the gem changes nothing about a test run.
+
+Keep the map's directory out of git. The default location is
+`tmp/minitest-changed/`, so `tmp/` must be in `.gitignore`. An untracked map that
+git does not ignore counts as a changed file the map cannot explain, and every
+prediction then selects everything.
+
+## Quick start
+
+```console
+$ minitest-changed record
+7 runs, 7 assertions, 0 failures, 0 errors, 0 skips
+minitest-changed: wrote tmp/minitest-changed/map.json (5 test files, 7 tests, commit b1f8d7dfdf54)
+
+  ... edit lib/sample/calculator.rb, add NOTES.md ...
+
+$ minitest-changed predict --format explain
+map:     tmp/minitest-changed/map.json (commit b1f8d7dfdf54, 0.0 days old)
+base:    main
+changed: 2 files
+
+  A NOTES.md -> nothing: matches unmapped_ok
+  M lib/sample/calculator.rb -> 2 test files: the tests used it
+
+selected 2 of 5 test files:
+  test/calculator_test.rb  (lib/sample/calculator.rb: the tests used it)
+  test/inventory_test.rb  (lib/sample/calculator.rb: the tests used it)
+
+$ minitest-changed run
+minitest-changed: running 2 of 5 test files
+```
+
+## Commands
+
+```
+minitest-changed [-C DIR] [-c FILE] COMMAND [options]
+```
+
+`-C DIR` sets the project root (default: the current directory). `-c FILE` names
+the configuration file (default: `.minitest-changed.yml` in the root). Every
+command has its own `--help`.
+
+| Command | What it does |
+|---|---|
+| `record [-- COMMAND...]` | Runs `record_command` (or COMMAND) with recording on, then merges the recordings into the map. |
+| `merge [--dir DIR] [--out PATH]` | Merges the recordings in the record directory into the map. Use it when the recording run was started by hand or by several processes. |
+| `predict [--format files\|explain\|json] [--base BRANCH]` | Prints the selected test files, one per line. `explain` adds the rule that decided each changed file; `json` gives the same as data. |
+| `run [--dry-run] [--base BRANCH]` | Runs the selected test files with `run_command`, or `full_command` when everything is selected. `--dry-run` prints the command instead. |
+| `compare [--failures FILE] [--run] [TEST_FILE...]` | Compares the test files that failed in a full run with the prediction. A failing file the prediction did not select is an *escape*. |
+| `replay [-n N] [--base BRANCH] [--all-commits] [--format text\|json]` | Predicts each of the last N merges into the base branch with the current map. |
+
+Exit status: `run` returns 0 when the tests pass or nothing was selected, 1 when
+they fail. `compare` returns 1 when there is an escape. `record` returns 1 when
+the recording run failed. Any command returns 1 on an error such as a missing
+map for `replay` or an unknown setting.
+
+### Recording
+
+`record` sets `MINITEST_CHANGED_RECORD` to the record directory and runs the
+suite. To record by hand:
+
+```console
+$ MINITEST_CHANGED_RECORD=tmp/minitest-changed/record bundle exec rake test
+$ minitest-changed merge
+```
+
+Each process writes its own part file, so a suite that runs in forked workers
+can be recorded; `merge` joins the parts. `merge` refuses parts that name
+different commits.
+
+A run in which tests execute at the same time in threads cannot be recorded,
+because coverage is counted per process. The recorder detects this, reports it,
+and no map is written. Record with `MT_CPU=1` and without `parallelize_me!`.
+
+Two recordings of the same commit produce the same map, byte for byte.
+
+### The map
+
+The map is a JSON file with three parts:
+
+- `metadata`: the commit it describes, that commit's time, the Ruby and Minitest
+  versions, and the number of tests run.
+- `boot`: for each project file, the lines that ran before the first test
+  started (requires, class bodies, constants).
+- `tests`: for each test file, the project files its tests executed.
+
+Prediction diffs from the map's commit to the working tree, so edits made since
+the recording count whether or not they are committed. The selection grows as
+the map ages and never shrinks. `predict` warns when the map is older than
+`max_map_age_days`.
+
+### Comparing and replaying
+
+`compare --run` runs `full_command` with `MINITEST_CHANGED_FAILURES` set, which
+makes the gem write the failing test files to a JSON list, then checks them
+against the prediction:
+
+```console
+$ minitest-changed compare --run
+selected: 2 of 5 test files
+failing:  2 test files
+  selected test/calculator_test.rb
+  selected test/inventory_test.rb
+escapes:  0
+```
+
+The failing files can also come from a file (`--failures`, a JSON list or one
+path per line) or from the arguments. When the prediction selects everything,
+nothing can escape.
+
+`replay` walks the first-parent history of the base branch and predicts each
+merge (or each commit, with `--all-commits`) against its first parent. Each row
+shows the number of changed files and the selection; the last line gives the
+median share of the suite selected and the rate of fallbacks to everything.
+Replay uses the current map for every commit, so the boot-line check is
+approximate for older commits.
+
+## Prediction rules
+
+A prediction selects everything, without looking at single files, when:
+
+| Condition | Selection |
+|---|---|
+| There is no map, the map names no commit, the project is not a git repository, or git does not know the map's commit | everything |
+| More files changed than `max_changed_files` | everything |
+
+Otherwise each changed file is decided by the first rule that matches:
+
+| # | The changed file | Selection |
+|---|---|---|
+| 1 | matches `full_suite_on` (under its new or old name) | everything |
+| 2 | is a test file | that file; nothing if it was deleted |
+| 3 | is a modified `.rb` file whose change is only whitespace or comments | nothing |
+| 4 | has a change that touches a line that ran at boot | everything |
+| 5 | matches a declared rule, or was used by tests in the map | the rule's test files and the test files that used it |
+| 6 | is new or renamed and matches a `naming` rule | the test files the rule names |
+| 7 | ran at boot, but the change touches no boot line and no test used the file | nothing |
+| 8 | matches `unmapped_ok` | nothing |
+| 9 | is anything else | everything |
+
+The test files in `always_run` are added to every selection.
+
+Notes on the rules:
+
+- **Rule 3** compares the syntax trees of the old and new file. A change to a
+  magic comment such as `frozen_string_literal`, and any change to a file that
+  uses `__LINE__` or `__END__`, counts as a real change.
+- **Rule 4** exists because a line that runs at load time runs once, before any
+  test, so the map cannot say which tests depend on it. Code inserted next to a
+  boot line counts as touching it. Deleting a file that ran at boot matches this
+  rule too.
+- **Rule 9** is the safety net. A file the map has never seen, which no setting
+  explains, selects the whole suite.
+
+**Branch changes.** With a base branch, files the branch changed since its merge
+base that are unchanged since the map's commit are included too. This covers a
+map recorded on the branch itself. Such a file selects itself if it is a test
+file, or else the test files that used it.
+
+The base branch is `--base`, then `base_branch`, then `origin/HEAD`, then a
+local `main` or `master`.
+
+## Configuration
+
+Settings live in `.minitest-changed.yml` in the project root. Every setting is
+optional. An unknown setting is an error. Globs are matched against paths
+relative to the root; `**` crosses directories and dotfiles match.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `test_globs` | `test/**/*_test.rb`, `test/**/test_*.rb` | Which files are test files. |
+| `test_exclude` | `**/test_helper.rb`, `test/fixtures/**` | Files the globs match that are not test files. |
+| `base_branch` | none | The branch a feature branch is compared with. |
+| `map` | `tmp/minitest-changed/map.json` | Where the map is written and read. |
+| `record_dir` | `tmp/minitest-changed/record` | Where recording processes write their parts. |
+| `record_exclude` | `vendor/**`, `tmp/**`, `.bundle/**` | Project files left out of the map. |
+| `full_suite_on` | `Gemfile`, `Gemfile.lock`, `*.gemspec`, `.minitest-changed.yml`, `test/test_helper.rb`, `db/migrate/**`, `db/schema.rb`, `db/structure.sql` | Files whose change selects everything. |
+| `always_run` | none | Test files added to every selection. |
+| `unmapped_ok` | `**/*.md`, `LICENSE*`, `.gitignore` | Files the map does not know whose change selects nothing. |
+| `max_changed_files` | `200` | Above this many changed files, everything is selected. |
+| `max_map_age_days` | `14` | Above this age, `predict` warns. |
+| `rules` | none | Declared dependencies; see below. |
+| `naming` | none | Where the tests of a new source file are; see below. |
+| `record_command` | `bundle exec rake test` | The command `record` runs. |
+| `full_command` | `bundle exec rake test` | The command for the whole suite. |
+| `run_command` | a `bundle exec ruby -Itest -Ilib` command that requires each file | The command for a selection. `{files}` is replaced by the selected files; without it they are appended. |
+
+Setting a list replaces the default list; it does not add to it.
+
+### Declared rules
+
+Coverage sees only Ruby code that runs in the test process. A test that reads a
+data file, renders a template, starts a subprocess or drives a browser depends
+on files the map does not hold. Declare those:
+
+```yaml
+rules:
+  - files: ["data/**", "config/locales/**"]
+    tests: ["test/greeter_test.rb"]
+  - files: "app/javascript/**"
+    tests: ["test/system/**/*_test.rb"]
+```
+
+### Naming rules
+
+A new source file is not in the map. A naming rule says which test files belong
+to it; `{name}` is the file's base name without its extension:
+
+```yaml
+naming:
+  - source: "lib/**/*.rb"
+    test: "test/**/{name}_test.rb"
+```
+
+A new file that matches no naming rule falls through to rule 9 and selects
+everything.
+
+## Limits
+
+- **Selection is by test file.** A test file is selected whole; there is no
+  selection of single test methods.
+- **Only executed Ruby is recorded.** File reads, subprocesses and browser
+  JavaScript leave no trace. Without a declared rule, a change to such a file
+  either selects everything (rule 9) or, if it matches `unmapped_ok`, nothing.
+  The second case is how a failure can escape.
+- **Load-time code costs selectivity.** Changes to constants, class bodies and
+  other lines that run at boot select everything.
+- **The map describes one commit.** It stays safe as it ages, but selects more.
+  Record again regularly, for example in a nightly full run, and share the map
+  as a build artifact instead of committing it.
 
 ## Development
 
-After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake test` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
+Run `bundle install`, then `bundle exec rake test`. The tests copy the sample
+project in `test/fixtures/sample` into scratch git repositories and run it in
+subprocesses.
 
-To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and the created tag, and push the `.gem` file to [rubygems.org](https://rubygems.org).
+To run the tests on Minitest 5:
+
+```console
+$ BUNDLE_GEMFILE=gemfiles/minitest5.gemfile bundle exec rake test
+```
+
+`PLAN.md` holds the design and the remaining work.
 
 ## Contributing
 
-Bug reports and pull requests are welcome on GitHub at https://github.com/[USERNAME]/miniteset-crystalball.
+Bug reports and pull requests are welcome on GitHub at
+https://github.com/MadBomber/minitest-changed.
 
 ## License
 
-The gem is available as open source under the terms of the [MIT License](https://opensource.org/licenses/MIT).
+The gem is available as open source under the terms of the
+[MIT License](https://opensource.org/licenses/MIT).

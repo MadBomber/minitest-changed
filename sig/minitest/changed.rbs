@@ -1,0 +1,8 @@
+module Minitest
+  module Changed
+    VERSION: String
+
+    class Error < StandardError
+    end
+  end
+end

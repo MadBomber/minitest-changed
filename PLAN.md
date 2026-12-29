@@ -1,7 +1,14 @@
 # Plan: test selection for Minitest, after crystalball
 
-Written 2026-12-28. Nothing here is built yet. The directory holds only what
-`bundle gem` generated, with no commit.
+Written 2026-12-28, before any code. Updated the same day after Phases 1 to 4
+were built.
+
+**Where it stands.** The owner chose to build (choice C in section 4) under the
+name `minitest-changed`. Phases 1 to 4 are built and their tests pass on
+Minitest 5 and Minitest 6. Phase 5 has not started. Version 0.0.1, nothing
+released. Section 7 has the status of each phase and section 10 lists what is
+left. `README.md` describes the gem as built; where it and this plan differ,
+the README is right.
 
 ## 1. What the gem is for
 
@@ -33,7 +40,11 @@ author (`jonasporto/minitest-crystalball`, MIT, depends only on `minitest >= 5.1
 I read its README and file list only. I did not install it, run it or read its
 code.
 
-So the first step of this plan is a decision, not code (Phase 0).
+So the first step of this plan was a decision, not code (Phase 0).
+
+**Outcome.** The gem was renamed `minitest-changed` (module
+`Minitest::Changed`) and the misspelling is gone from every file. The existing
+gem was not adopted.
 
 ## 3. What exists
 
@@ -69,6 +80,10 @@ Its weak points, which a new design must answer:
 
 ## 4. Phase 0: decide before building (about one day)
 
+**Status: no result recorded.** Choice C was taken. No measurement of
+`minitest-crystalball` on HTMseek is recorded in this repository, so Phase 5
+has no earlier result to compare with unless one is added here.
+
 1. **Try the existing gem on a real suite.** HTMseek is the candidate: Minitest,
    about 2,400 runs, 3 to 5 minutes, with recordings under `test/recordings`,
    JavaScript tests, browser tests, and two plugin sets
@@ -93,6 +108,11 @@ trial shows a real gap. Sections 5 to 8 are the plan for C.
 
 ## 5. Decisions for the owner (needed before Phase 1)
 
+**Decided:** the name is `minitest-changed`; nothing is published; the unit of
+selection is the test file; Rails extras are left out. One more decision was
+made while building: executables live in `bin/`, there is no `exe/` directory,
+and the scaffold's `bin/console` and `bin/setup` were deleted.
+
 1. **The name.** `minitest-crystalball` cannot be published. Candidates that
    were free on RubyGems on 2026-12-28: `minitest-foresight`,
    `minitest-changed`. Whatever is chosen, the directory, gemspec, module and
@@ -115,14 +135,34 @@ trial shows a real gap. Sections 5 to 8 are the plan for C.
 - **Standard library only.** `coverage`, `json`, `yaml`, `optparse`, and `git`
   through `Open3`. The only runtime dependency is `minitest`.
 - **Minitest 5.16 and 6.** Minitest 6 no longer loads plugins by itself: the
-  project requires the gem in its `test_helper.rb`, and the gem registers
-  itself with `Minitest.register_plugin`.
+  project requires the gem in its `test_helper.rb`, and the gem adds its name
+  to `Minitest.extensions` (`Minitest::Changed.register_plugin`). Minitest 5
+  finds `lib/minitest/changed_plugin.rb` and registers it itself, so there the
+  gem does not add its name a second time.
 - **Ruby 3.2 or newer**, as the generated gemspec says.
 - **Every method testable alone.** Recording, diffing and predicting are plain
   objects that take data and return data; only thin edges touch Minitest, git
   and the file system.
 
 ### Parts
+
+The table is the original design. As built, it differs in these ways:
+
+- The recording switch is `MINITEST_CHANGED_RECORD=<dir>` and the configuration
+  file is `.minitest-changed.yml`.
+- `Recorder` wraps `Minitest::Test#run`, not `before_setup` and
+  `after_teardown`.
+- `Boot` is not a class of its own. The recorder takes the boot lines from the
+  first snapshot, and they are a section of the map.
+- `Strategies::FileReads` is not built (Phase 5). Declared rules cover data
+  files until then.
+- `Diff` starts from the map's commit, and adds the files a branch changed
+  since its merge base that are unchanged since the map.
+- Parts added while building: `Map` (the map file), `Prediction` (the result
+  and its reasons), `RubySource` (the whitespace-and-comments check), `Git` and
+  `Paths` (the edges), `FailureLog` (the reporter `compare --run` reads, on
+  `MINITEST_CHANGED_FAILURES`), and `Replay`.
+- `record` is a command that runs the suite and merges, not only help text.
 
 | Part | Does | Notes |
 |---|---|---|
@@ -137,6 +177,12 @@ trial shows a real gap. Sections 5 to 8 are the plan for C.
 | `Config` | `.crystalball.yml` | test globs, base branch, full-suite globs, always-run globs, declared rules |
 
 ### Prediction rules
+
+This is the table as planned. The rules as built, in the order they are
+applied, are in the README; `test/minitest/changed/test_predictor.rb` has one
+test for each. Two rules were added: a file that ran at boot whose change
+touches no boot line and that no test used selects nothing, and files a branch
+changed before the map was recorded select the tests that used them.
 
 | Change | Selected |
 |---|---|
@@ -166,7 +212,9 @@ trial shows a real gap. Sections 5 to 8 are the plan for C.
 ```
 
 Paths are relative to the project root, sorted, so that two maps of the same
-commit are identical byte for byte.
+commit are identical byte for byte. For that reason the built map holds
+`commit_time` (the time of the commit) in place of `recorded_at`, and the
+map's age is measured from it.
 
 ### A stale map
 
@@ -180,28 +228,34 @@ warns past a configured number of days.
 Each phase ends with its tests passing and one commit series; nothing is
 released.
 
-| Phase | Work | Done when |
-|---|---|---|
-| 1. Rename and skeleton | The chosen name everywhere; gemspec without TODOs; Minitest plugin entry; a fixture project under `test/fixtures` (a tiny library with five test files) that the gem's tests run in a subprocess | `rake test` passes; the fixture project runs with the gem loaded and recording off, with no change in its output |
-| 2. Record and merge | `Recorder`, `Strategies::Coverage`, `Boot`, `Store`, `merge` | On the fixture project the map names exactly the expected files for each test file; two recordings of one commit are identical; a run beside SimpleCov still reports coverage |
-| 3. Diff and predict | `Diff`, `Predictor`, `Config`, `predict` with reasons | Every row of the rules table has a test on a scratch git repository; an unknown file selects everything |
-| 4. Run, compare, replay | `run` (hands the files to the project's own test command), `compare` (failures of a full run against a prediction), `replay` (predict each of the last N merges) | A seeded fault in the fixture library is caught by the selective run; a fault hidden from the map shows up as an escape in `compare` |
-| 5. Prove it on HTMseek | `FileReads` for recordings; rules for JavaScript tests and the two plugin sets; replay over 50 merges; one week of selective runs beside full runs | No unexplained escape in the week; the median selection and the fallback rate are written into the README as measured |
+| Phase | Work | Done when | Status |
+|---|---|---|---|
+| 1. Rename and skeleton | The chosen name everywhere; gemspec without TODOs; Minitest plugin entry; a fixture project under `test/fixtures` (a tiny library with five test files) that the gem's tests run in a subprocess | `rake test` passes; the fixture project runs with the gem loaded and recording off, with no change in its output | Done. Tests in `test/minitest/test_changed.rb` |
+| 2. Record and merge | `Recorder`, `Strategies::Coverage`, `Boot`, `Store`, `merge` | On the fixture project the map names exactly the expected files for each test file; two recordings of one commit are identical; a run beside SimpleCov still reports coverage | Done. Tests in `test/minitest/changed/test_recording.rb`. The cost of recording in run time is not measured |
+| 3. Diff and predict | `Diff`, `Predictor`, `Config`, `predict` with reasons | Every row of the rules table has a test on a scratch git repository; an unknown file selects everything | Done. Tests in `test_predictor.rb` and `test_diff_and_source.rb` |
+| 4. Run, compare, replay | `run` (hands the files to the project's own test command), `compare` (failures of a full run against a prediction), `replay` (predict each of the last N merges) | A seeded fault in the fixture library is caught by the selective run; a fault hidden from the map shows up as an escape in `compare` | Done. Tests in `test_run_compare_replay.rb` |
+| 5. Prove it on HTMseek | `FileReads` for recordings; rules for JavaScript tests and the two plugin sets; replay over 50 merges; one week of selective runs beside full runs | No unexplained escape in the week; the median selection and the fallback rate are written into the README as measured | Not started |
 
-Phase 5 is the same measurement as Phase 0, so the two results can be compared.
+The whole suite is 64 runs and passes on Minitest 6.1 (`bundle exec rake test`)
+and on Minitest 5 (`BUNDLE_GEMFILE=gemfiles/minitest5.gemfile bundle exec rake
+test`), on Ruby 4.1.0. The work is not committed yet.
+
+Phase 5 is the same measurement as Phase 0. No Phase 0 result is recorded
+here, so for now there is no earlier result to compare with.
 
 ## 8. Risks
 
 - **The saving may be small.** If most HTMseek changes touch files that ran at
   boot or shared helpers, most predictions fall back to everything. Phase 0
-  measures this before any code is written.
+  was meant to measure this before any code was written; no result is recorded
+  here, so this is still unknown. `replay` on HTMseek answers it.
 - **Class bodies run once.** Associations, constants and DSL calls execute when
   a class is first loaded, so only the first test to load it records those
   lines. Recording with eager loading off helps; the rest is covered by the
   boot rule, which costs selectivity.
 - **Recording costs time.** A coverage snapshot around every test reads the
   counts of every loaded file. The recording run will be slower than a normal
-  run; how much is measured in Phase 2.
+  run; how much was not measured in Phase 2 and is still to do.
 - **Subprocesses and browsers are invisible.** Code run in a child process, or
   JavaScript run in a browser test, leaves no coverage. They need declared
   rules.
@@ -216,3 +270,18 @@ Phase 5 is the same measurement as Phase 0, so the two results can be compared.
 - Thread-based parallel recording.
 - A CI integration. The gem prints files and commands; wiring is the project's.
 - RSpec. `gitlab-crystalball` covers it.
+
+## 10. What is left
+
+1. Commit the work. Everything built so far is uncommitted.
+2. Phase 5 on HTMseek: write its `.minitest-changed.yml` (rules for the
+   recordings, the JavaScript tests and the two plugin sets), record a map, run
+   `replay` over the last 50 merges into `develop`, then a week of `compare`
+   beside full runs.
+3. `Strategies::FileReads`, if the declared rules for recordings turn out to be
+   too coarse in that trial.
+4. Measure what recording costs in run time on HTMseek.
+5. Write the measured median selection and fallback rate into the README.
+6. Decide whether to publish. The README's install line points at
+   `github: "MadBomber/minitest-changed"`, which needs the repository to exist
+   there.

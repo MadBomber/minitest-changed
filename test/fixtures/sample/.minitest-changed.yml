@@ -1,0 +1,5 @@
+# The gem's tests run this project in a subprocess, without bundler of its own.
+test_globs: ["test/**/*_test.rb"]
+record_command: ruby -Ilib -Itest -e 'Dir.glob("test/**/*_test.rb").sort.each { |f| require File.expand_path(f) }'
+full_command: ruby -Ilib -Itest -e 'Dir.glob("test/**/*_test.rb").sort.each { |f| require File.expand_path(f) }'
+run_command: ruby -Ilib -Itest -e 'files = ARGV.select { |a| a.end_with?(".rb") }; ARGV.replace(ARGV - files); files.each { |f| require File.expand_path(f) }' {files}
