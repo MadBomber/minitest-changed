@@ -31,7 +31,7 @@ module Minitest
         recorded = parts(dir)
         check(recorded, dir)
         data = recorded.map(&:last)
-        Map.new(metadata: merged_metadata(data), boot: collect(data, "boot"), tests: collect(data, "tests"))
+        Map.new(metadata: merged_metadata(data), boot: collect(data, "boot"), tests: collect(data, "tests"), runs: tally(data))
       end
 
       # Raises unless the parts exist, recorded without error, and describe one commit.
@@ -49,6 +49,13 @@ module Minitest
       def collect(data, section)
         data.each_with_object(Hash.new { |hash, file| hash[file] = [] }) do |part, merged|
           part.fetch(section, {}).each { |file, list| merged[file].concat(list) }
+        end
+      end
+
+      # The "runs" section of every part, as { test file => its tests in all parts }.
+      def tally(data)
+        data.each_with_object(Hash.new(0)) do |part, total|
+          part.fetch("runs", {}).each { |file, count| total[file] += count }
         end
       end
 

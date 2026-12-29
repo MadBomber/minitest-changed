@@ -34,6 +34,39 @@ class TestParts < Minitest::Test
     refute change.new(old_lines: []).touches?([1])
   end
 
+  def test_median_of_nothing_is_nil
+    assert_nil Changed::Replay.median([])
+  end
+
+  def test_tally_puts_the_most_frequent_first
+    assert_equal [["b", 2], ["a", 1], ["c", 1]], Changed::Replay.tally(%w[c b a b]).to_a
+  end
+
+  def test_replay_filter_follows_the_options
+    replay = Changed::Replay
+
+    assert_equal replay::MERGES, replay.filter({})
+    assert_equal replay::EVERY_COMMIT, replay.filter('all-commits': true)
+    assert_equal replay::BRANCH_COMMITS, replay.filter('all-commits': true, 'branch-commits': true)
+  end
+
+  def test_a_row_weighs_its_selection_by_tests
+    row = Changed::Replay::Row.for("0123456789abcdef", "subject")
+    row.everything = false
+
+    assert_in_delta 0.25, row.weigh(2, 8).test_share
+    assert_nil row.weigh(0, 0).test_share, "a map without test counts gives no share"
+    row.everything = true
+    assert_in_delta 1.0, row.weigh(2, 8).test_share, 0.001, "a fallback runs every test"
+  end
+
+  def test_a_row_that_could_not_be_replayed_is_a_fallback
+    row = Changed::Replay::Row.for("0123456789abcdef", nil).failed("git said no")
+
+    assert_equal ["0123456789ab", "", true, "git said no", "could not be replayed"],
+                 row.to_h.values_at(:commit, :subject, :everything, :reason, :rule)
+  end
+
   def test_median
     assert_in_delta 0.4, Changed::Replay.median([1.0, 0.2, 0.4])
     assert_in_delta 0.3, Changed::Replay.median([0.4, 0.2])
@@ -83,8 +116,9 @@ class TestParts < Minitest::Test
 
     assert_empty state
     refute_predicate state, :stale?
-    state.count_run
+    state.count_run("test/a_test.rb")
     assert_equal 1, state.runs
+    assert_equal({ "test/a_test.rb" => 1 }, state.counts)
     refute_empty state
   end
 

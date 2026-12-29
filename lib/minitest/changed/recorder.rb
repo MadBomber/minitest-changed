@@ -26,20 +26,24 @@ module Minitest
       end
 
       # What one process has recorded so far. A forked worker starts a new one.
-      State = Struct.new(:pid, :tests, :boot, :runs, :error, :written) do
-        def self.fresh = new(Process.pid, Hash.new { |hash, file| hash[file] = Set.new }, nil, 0, nil, false)
+      State = Struct.new(:pid, :tests, :counts, :boot, :runs, :error, :written) do
+        def self.fresh = new(Process.pid, Hash.new { |hash, file| hash[file] = Set.new }, Hash.new(0), nil, 0, nil, false)
 
         # True in a forked worker, which inherits its parent's state.
         def stale? = pid != Process.pid
 
         def empty? = runs.zero? && error.nil?
 
-        def count_run = self.runs += 1
+        # One more test ran, in the given test file.
+        def count_run(file)
+          counts[file] += 1
+          self.runs += 1
+        end
       end
 
       attr_reader :config, :dir, :coverage
 
-      def_delegators :@state, :tests, :boot, :runs, :error
+      def_delegators :@state, :tests, :counts, :boot, :runs, :error
 
       # The strategy that reads Ruby's line coverage for the project's own files.
       def self.coverage_for(config)
@@ -60,7 +64,10 @@ module Minitest
 
       def around(test, &)
         forked if @state.stale?
-        return fail_with(PARALLEL_MESSAGE, &) unless @mutex.try_lock
+        # A test run inside a test, in the same thread. What it executes counts for the
+        # outer test, which is the one a selection has to run.
+        return yield if @mutex.owned?
+        return fail_with(parallel_message(test), &) unless @mutex.try_lock
 
         begin
           record(test, &)
@@ -74,6 +81,7 @@ module Minitest
           "metadata" => metadata,
           "boot" => boot || {},
           "tests" => tests.transform_values { |files| files.to_a.sort }.sort.to_h,
+          "runs" => counts.sort.to_h,
           "error" => error
         }.compact
       end
@@ -97,11 +105,16 @@ module Minitest
         }
       end
 
-      # The test file a test belongs to: where its method is defined, or where its class is.
+      # The test file a test belongs to. A method the test's own class defines belongs to the
+      # file it is written in. An inherited one (from a base class or a module of shared tests)
+      # belongs to the file of the class that runs it, since that is the file a selection must
+      # run. Of the two files, one that is a test file is preferred.
       def test_file_for(test)
-        method_file = test.method(test.name).source_location&.first rescue nil
-        class_file = class_location(test.class)
-        candidates = [method_file, class_file].compact.filter_map { |path| @paths.relative(path) }
+        method = test.method(test.name) rescue nil
+        method_file = method&.source_location&.first
+        files = [method_file, class_location(test.class)]
+        files.reverse! unless method&.owner == test.class
+        candidates = files.compact.filter_map { |path| @paths.relative(path) }
         candidates.find { |path| config.test_file?(path) } || candidates.first || method_file || "unknown"
       end
 
@@ -129,7 +142,14 @@ module Minitest
       def note(test, before, after)
         file = test_file_for(test)
         tests[file].merge(Strategies::Coverage.touched(before, after) - [file])
-        @state.count_run
+        @state.count_run(file)
+      end
+
+      # The first failure stops recording for the rest of the run, so the message names
+      # the test it was seen in.
+      def parallel_message(test)
+        klass = test.class
+        "#{PARALLEL_MESSAGE} Seen in #{klass.name || klass}##{test.name}."
       end
 
       def snapshot

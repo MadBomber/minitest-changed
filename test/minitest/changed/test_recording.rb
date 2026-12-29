@@ -26,6 +26,54 @@ class TestRecording < Minitest::Test
     assert(map.boot.keys.none? { |file| file.end_with?("_test.rb") })
   end
 
+  def test_the_map_counts_the_tests_of_each_test_file
+    assert_equal(
+      {
+        "test/calculator_test.rb" => 2, "test/formatter_test.rb" => 1, "test/greeter_test.rb" => 1,
+        "test/inventory_test.rb" => 2, "test/version_test.rb" => 1
+      },
+      map.runs
+    )
+    assert_equal 7, map.total_runs
+    assert_equal 3, map.runs_in(%w[test/calculator_test.rb test/greeter_test.rb test/unknown_test.rb])
+  end
+
+  # Issue 1: a Mutex is not reentrant, so the inner test used to look like a second thread.
+  def test_a_test_that_runs_another_test_inside_itself_is_recorded
+    out = add_extras("test/nested_test.rb")
+
+    assert_match(/wrote .*\(6 test files, 8 tests, /, out)
+    assert_equal ["lib/sample/calculator.rb"], map.tests["test/nested_test.rb"], "the inner test counts for the outer one"
+    assert_equal 1, map.runs["test/nested_test.rb"]
+  end
+
+  def test_a_test_run_inside_a_test_in_the_same_thread_is_let_through
+    recorder = Minitest::Changed::Recorder.new(config: config, dir: File.join(@tmp, "record"), coverage: FakeCoverage.new)
+    test = CalculatorLike.new(:test_x)
+
+    assert_equal :inner, recorder.around(test) { recorder.around(test) { :inner } }
+    assert_nil recorder.error
+    assert_equal 1, recorder.runs, "only the outer test is a run"
+  end
+
+  # Issue 2: inherited tests were credited to the base class's file.
+  def test_inherited_tests_are_credited_to_the_file_of_the_class_that_runs_them
+    add_extras("lib/sample/shape.rb", "test/support/shape_test.rb", "test/shapes/square_test.rb", "test/shapes/pentagon_test.rb")
+    files = %w[test/shapes/pentagon_test.rb test/shapes/square_test.rb test/support/shape_test.rb]
+
+    base = "test/support/shape_test.rb"
+    assert_equal ["lib/sample/shape.rb"], map.tests[base]
+    # A subclass's run of the inherited method executes the base file too, so a
+    # change to the base file selects the subclasses as well.
+    (files - [base]).each { |file| assert_equal ["lib/sample/shape.rb", base], map.tests[file], file }
+    assert_equal [1, 1, 1], map.runs.values_at(*files)
+
+    edit("lib/sample/shape.rb") { |source| source.sub("a shape with", "a figure with") }
+    prediction = predict
+    refute prediction.everything?, prediction.everything_reasons.inspect
+    assert_equal files, prediction.files, "the base file alone runs none of the inherited tests"
+  end
+
   def test_two_recordings_of_one_commit_are_identical
     first = File.read(config.map_path)
     out, status = cli(@project, "record")
@@ -65,6 +113,7 @@ class TestRecording < Minitest::Test
     worker.join
 
     assert_match(/parallel/, recorder.error)
+    assert_match(/Seen in TestRecording::CalculatorLike#test_x\./, recorder.error, "the message names the test")
     assert_match(/parallel/, err)
     recorder.write
     error = assert_raises(Minitest::Changed::Error) { Minitest::Changed::Store.merge(recorder.dir) }
@@ -83,13 +132,24 @@ class TestRecording < Minitest::Test
   def test_merge_joins_the_parts_of_several_processes
     dir = File.join(@tmp, "parts")
     meta = { "commit" => "abc", "tests" => 2 }
-    Minitest::Changed::Store.write_part(dir, "metadata" => meta, "boot" => { "a.rb" => [3, 1] }, "tests" => { "t1" => ["a.rb"] })
-    Minitest::Changed::Store.write_part(dir, "metadata" => meta, "boot" => { "a.rb" => [2] }, "tests" => { "t1" => ["b.rb"], "t2" => [] })
+    Minitest::Changed::Store.write_part(dir, "metadata" => meta, "boot" => { "a.rb" => [3, 1] }, "tests" => { "t1" => ["a.rb"] }, "runs" => { "t1" => 2 })
+    Minitest::Changed::Store.write_part(dir, "metadata" => meta, "boot" => { "a.rb" => [2] }, "tests" => { "t1" => ["b.rb"], "t2" => [] }, "runs" => { "t1" => 1, "t2" => 1 })
 
     merged = Minitest::Changed::Store.merge(dir)
     assert_equal({ "a.rb" => [1, 2, 3] }, merged.boot)
     assert_equal({ "t1" => ["a.rb", "b.rb"], "t2" => [] }, merged.tests)
     assert_equal 4, merged.metadata["tests"]
+    assert_equal({ "t1" => 3, "t2" => 1 }, merged.runs)
+  end
+
+  def test_a_map_written_before_runs_were_counted_still_loads
+    path = File.join(@tmp, "old_map.json")
+    File.write(path, JSON.generate("metadata" => { "commit" => "abc" }, "boot" => {}, "tests" => { "t1" => ["a.rb"] }))
+    old = Minitest::Changed::Map.load(path)
+
+    assert_equal({}, old.runs)
+    assert_equal 0, old.total_runs
+    assert_equal ["t1"], old.users("a.rb")
   end
 
   def test_touched_finds_files_whose_line_counts_grew
