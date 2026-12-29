@@ -74,6 +74,46 @@ class TestRecording < Minitest::Test
     assert_equal files, prediction.files, "the base file alone runs none of the inherited tests"
   end
 
+  # Issue 5: a base class's macro defines the test in the subclass, but in a block
+  # that is written in the base class's file.
+  def test_tests_made_by_a_class_macro_are_credited_to_the_file_that_calls_it
+    add_extras("test/support/titled_test.rb", "test/titles/names_test.rb", "test/titles/places_test.rb")
+    base = "test/support/titled_test.rb"
+
+    assert_equal [1, 2, nil], map.runs.values_at("test/titles/names_test.rb", "test/titles/places_test.rb", base)
+    refute map.tests.key?(base), "the base file has no tests of its own"
+    %w[test/titles/names_test.rb test/titles/places_test.rb].each do |file|
+      assert_equal ["lib/sample/formatter.rb", base], map.tests[file], file
+    end
+
+    edit("lib/sample/formatter.rb") { |source| source.sub("capitalize", "capitalize.itself") }
+    assert_equal %w[test/formatter_test.rb test/greeter_test.rb test/titles/names_test.rb test/titles/places_test.rb], predict.files
+  end
+
+  def test_a_change_to_the_file_with_the_macro_selects_the_files_that_call_it
+    add_extras("test/support/titled_test.rb", "test/titles/names_test.rb", "test/titles/places_test.rb")
+    edit("test/support/titled_test.rb") { |source| source.sub("assert_equal expected,", "assert_equal expected.to_s,") }
+
+    assert_equal %w[test/support/titled_test.rb test/titles/names_test.rb test/titles/places_test.rb], predict.files
+  end
+
+  def test_deleting_the_file_with_the_macro_selects_the_files_that_call_it
+    add_extras("test/support/titled_test.rb", "test/titles/names_test.rb", "test/titles/places_test.rb")
+    delete("test/support/titled_test.rb")
+    prediction = predict
+
+    assert_equal %w[test/titles/names_test.rb test/titles/places_test.rb], prediction.files
+    assert_match(/test file deleted; other tests used it/, prediction.reasons["test/titles/names_test.rb"].first)
+  end
+
+  def test_a_class_reopened_in_two_test_files_keeps_each_files_tests_apart
+    add_extras("test/reopened/first_test.rb", "test/reopened/second_test.rb")
+
+    assert_equal ["lib/sample/calculator.rb"], map.tests["test/reopened/first_test.rb"]
+    assert_equal ["lib/sample/formatter.rb"], map.tests["test/reopened/second_test.rb"]
+    assert_equal [1, 1], map.runs.values_at("test/reopened/first_test.rb", "test/reopened/second_test.rb")
+  end
+
   def test_two_recordings_of_one_commit_are_identical
     first = File.read(config.map_path)
     out, status = cli(@project, "record")

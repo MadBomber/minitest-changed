@@ -54,13 +54,18 @@ module Minitest
         root = config.root
         @config = config
         @dir = File.expand_path(dir, root)
-        @paths = Paths.new(root)
+        @test_files = TestFiles.new(config)
         @coverage = coverage
         @mutex = Mutex.new
         @state = State.fresh
       end
 
-      def start = coverage.start
+      # Starts coverage and the watch on test classes. Returns :started or :existing,
+      # whichever the coverage strategy did.
+      def start
+        @test_files.watch
+        coverage.start
+      end
 
       def around(test, &)
         forked if @state.stale?
@@ -105,18 +110,8 @@ module Minitest
         }
       end
 
-      # The test file a test belongs to. A method the test's own class defines belongs to the
-      # file it is written in. An inherited one (from a base class or a module of shared tests)
-      # belongs to the file of the class that runs it, since that is the file a selection must
-      # run. Of the two files, one that is a test file is preferred.
-      def test_file_for(test)
-        method = test.method(test.name) rescue nil
-        method_file = method&.source_location&.first
-        files = [method_file, class_location(test.class)]
-        files.reverse! unless method&.owner == test.class
-        candidates = files.compact.filter_map { |path| @paths.relative(path) }
-        candidates.find { |path| config.test_file?(path) } || candidates.first || method_file || "unknown"
-      end
+      # The test file a test belongs to; see TestFiles#for.
+      def test_file_for(test) = @test_files.for(test)
 
       private
 
@@ -171,15 +166,6 @@ module Minitest
       def forked
         @state = State.fresh
         at_exit { write }
-      end
-
-      def class_location(klass)
-        name = klass.name
-        return nil unless name&.match?(/\A[A-Z]\w*(::[A-Z]\w*)*\z/)
-
-        Object.const_source_location(name)&.first
-      rescue NameError
-        nil
       end
     end
   end

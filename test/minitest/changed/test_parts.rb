@@ -34,6 +34,54 @@ class TestParts < Minitest::Test
     refute change.new(old_lines: []).touches?([1])
   end
 
+  # TestFiles, without a recording: the classes below were opened before any watch began.
+  class Macro < Minitest::Test
+    def self.make(name) = define_method(name) { nil }
+  end
+
+  class MadeByMacro < Macro
+    make :test_made
+  end
+  Minitest::Runnable.runnables.delete(Macro)
+  Minitest::Runnable.runnables.delete(MadeByMacro)
+
+  def test_files_notes_only_test_classes_in_project_files
+    files = Changed::TestFiles.new(config({}))
+    files.note(MadeByMacro, File.join(Dir.pwd, "test/a_test.rb"))
+    files.note(MadeByMacro, File.join(Dir.pwd, "test/a_test.rb"))
+    files.note(MadeByMacro, File.join(Dir.pwd, "test/b_test.rb"))
+    files.note(MadeByMacro, "/elsewhere/c_test.rb")
+    files.note(String, File.join(Dir.pwd, "test/d_test.rb"))
+    files.note(Kernel, File.join(Dir.pwd, "test/e_test.rb"))
+
+    assert_equal %w[test/a_test.rb test/b_test.rb], files.class_files(MadeByMacro)
+    assert_empty files.class_files(String).grep(/d_test/)
+  end
+
+  def test_files_falls_back_to_where_ruby_says_a_class_was_defined
+    files = Changed::TestFiles.new(config({}))
+
+    assert_equal ["test/minitest/changed/test_parts.rb"], files.class_files(MadeByMacro)
+    assert_empty files.class_files(Class.new(Minitest::Test).tap { |klass| Minitest::Runnable.runnables.delete(klass) })
+  end
+
+  def test_files_puts_a_macro_made_test_in_a_file_its_class_is_written_in
+    files = Changed::TestFiles.new(config("test_globs" => ["test/titles/*_test.rb", "test/minitest/**/test_*.rb"]))
+    test = MadeByMacro.new(:test_made)
+
+    assert_equal "test/minitest/changed/test_parts.rb", files.for(test), "method and class are written in this file"
+    files.note(MadeByMacro, File.join(Dir.pwd, "test/titles/names_test.rb"))
+    assert_equal "test/titles/names_test.rb", files.for(test), "the class is written elsewhere, the method is not"
+  end
+
+  def test_watch_sees_a_class_opened_afterwards
+    files = Changed::TestFiles.new(config({})).watch
+    klass = eval("class WatchedTest < Minitest::Test; self; end", binding, File.join(Dir.pwd, "test/watched_test.rb")) # rubocop:disable Style/EvalWithLocation
+    Minitest::Runnable.runnables.delete(klass)
+
+    assert_equal ["test/watched_test.rb"], files.class_files(klass)
+  end
+
   def test_median_of_nothing_is_nil
     assert_nil Changed::Replay.median([])
   end

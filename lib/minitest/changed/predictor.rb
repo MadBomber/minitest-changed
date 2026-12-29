@@ -78,12 +78,17 @@ module Minitest
         [:everything, [], "matches full_suite_on"] if paths.any? { |path| config.full_suite?(path) }
       end
 
+      # A test file selects itself, and the test files that ran its code: a shared base
+      # class or a module of shared tests is written in a test file too.
       def test_file_rule(change)
         path = change.path
         return unless config.test_file?(path)
-        return [:none, [], "test file deleted"] if change.deleted?
 
-        [:tests, existing([path]), "test file #{change.status}"]
+        users = users_of(change)
+        reason = "test file #{change.status}"
+        return [:tests, (existing([path]) | users).sort, "#{reason}; other tests used it"] if users.any?
+
+        change.deleted? ? [:none, [], reason] : [:tests, existing([path]), reason]
       end
 
       def cosmetic_rule(change)
@@ -124,9 +129,10 @@ module Minitest
       # Changed on the branch, but as it was when the map was recorded.
       def branch_rule(change)
         path = change.path
-        return [:tests, [path], "test file changed on the branch"] if config.test_file?(path) && @all_tests.include?(path)
-
         users = users_of(change)
+        if config.test_file?(path) && @all_tests.include?(path)
+          return [:tests, ([path] | users).sort, "test file changed on the branch"]
+        end
         return [:tests, users, "changed on the branch; the tests used it"] if users.any?
 
         [:none, [], "changed on the branch, unchanged since the map's commit"]

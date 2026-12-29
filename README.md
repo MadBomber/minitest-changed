@@ -129,10 +129,20 @@ and no map is written. Record with `MT_CPU=1` and without `parallelize_me!`.
 A test that runs another test inside itself, in the same thread, is recorded.
 What the inner test executes counts for the outer one.
 
-A test method inherited from a base class, or from a module of shared tests, is
-credited to the file of the class that runs it, not to the file the method is
-written in. So a base class may live in a file that matches `test_globs`: a
-change to code its tests use selects every file with a subclass.
+A test belongs to a file its class is written in, which is not always the file
+the test method is written in. A method inherited from a base class or from a
+module of shared tests, and a method a base class's macro defines in a
+subclass, are both written in the base class's file, and that file run alone
+runs neither. They are credited to the subclass's file. So a base class may
+live in a file that matches `test_globs`: a change to code its tests use
+selects every file with a subclass, and so does a change to the base class's
+file itself.
+
+To know where a class is written, the recorder watches which files open each
+test class from the moment recording starts. That is one more reason to
+require `minitest/changed` at the top of `test_helper.rb`, before the test
+files load. A class reopened in several test files keeps each file's tests
+with that file.
 
 Two recordings of the same commit produce the same map, byte for byte.
 
@@ -219,7 +229,7 @@ Otherwise each changed file is decided by the first rule that matches:
 | # | The changed file | Selection |
 |---|---|---|
 | 1 | matches `full_suite_on` (under its new or old name) | everything |
-| 2 | is a test file | that file; nothing if it was deleted |
+| 2 | is a test file | that file, if it still exists, and the test files that ran its code |
 | 3 | is a modified `.rb` file whose change is only whitespace or comments | nothing |
 | 4 | has a change that touches a line that ran at boot | everything |
 | 5 | matches a declared rule, or was used by tests in the map | the rule's test files and the test files that used it |
@@ -244,8 +254,8 @@ Notes on the rules:
 
 **Branch changes.** With a base branch, files the branch changed since its merge
 base that are unchanged since the map's commit are included too. This covers a
-map recorded on the branch itself. Such a file selects itself if it is a test
-file, or else the test files that used it.
+map recorded on the branch itself. Such a file selects the test files that used it,
+and itself if it is a test file.
 
 The base branch is `--base`, then `base_branch`, then `origin/HEAD`, then a
 local `main` or `master`.
