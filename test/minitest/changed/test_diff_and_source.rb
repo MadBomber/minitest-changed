@@ -51,7 +51,7 @@ class TestDiffAndSource < Minitest::Test
     refute RubySource.equivalent?("p __LINE__\n", "\np __LINE__\n")
   end
 
-  def test_unparseable_source_is_a_change
+  def test_unparsable_source_is_a_change
     refute RubySource.equivalent?("def x\n", "def x\n# c\n")
   end
 end

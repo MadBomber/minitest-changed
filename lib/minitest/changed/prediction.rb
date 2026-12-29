@@ -11,12 +11,32 @@ module Minitest
         def to_h
           { "change" => change.to_h, "outcome" => outcome.to_s, "tests" => tests, "reason" => reason }
         end
+
+        def path = change.path
+
+        # The reason, with the file it is about.
+        def label = "#{path}: #{reason}"
+
+        # "everything", "nothing" or "2 test files".
+        def result
+          case outcome
+          when :everything then "everything"
+          when :none then "nothing"
+          else Changed.plural(tests.size, "test file")
+          end
+        end
+
+        # One line of `predict --format explain`.
+        def line = "  #{change.status.to_s[0].upcase} #{path} -> #{result}: #{reason}"
       end
+
+      # The formats of `predict --format`, and the method that renders each.
+      FORMATS = { "files" => :file_list, "explain" => :explain, "json" => :json_text }.freeze
 
       attr_reader :all_tests, :context, :decisions, :everything_reasons, :reasons, :warnings
 
       def self.everything(all_tests, reason, context: {})
-        new(all_tests: all_tests, context: context).tap { |p| p.everything!(reason) }
+        new(all_tests: all_tests, context: context).tap { |prediction| prediction.select_everything(reason) }
       end
 
       def initialize(all_tests:, context: {}, warnings: [])
@@ -25,26 +45,42 @@ module Minitest
         @warnings = warnings
         @decisions = []
         @everything_reasons = []
-        @reasons = Hash.new { |h, k| h[k] = [] }
+        @reasons = Hash.new { |hash, test| hash[test] = [] }
       end
 
       def everything? = everything_reasons.any?
 
-      def everything!(reason)
+      def select_everything(reason)
         everything_reasons << reason
       end
 
       def select(test, reason)
-        reasons[test] << reason unless reasons[test].include?(reason)
+        list = reasons[test]
+        list << reason unless list.include?(reason)
       end
 
-      def decide(change, outcome, tests: [], reason:)
-        decisions << Decision.new(change: change, outcome: outcome, tests: tests, reason: reason)
-        everything!("#{change.path}: #{reason}") if outcome == :everything
-        tests.each { |test| select(test, "#{change.path}: #{reason}") }
+      # Records a decision and selects what it selects.
+      def add(decision)
+        decisions << decision
+        label = decision.label
+        select_everything(label) if decision.outcome == :everything
+        decision.tests.each { |test| select(test, label) }
       end
 
       def files = everything? ? all_tests : reasons.keys.sort
+
+      # "everything" or "2 of 5 test files".
+      def summary = everything? ? "everything" : "#{files.size} of #{all_tests.size} test files"
+
+      # The summary with, for a fallback, the first reason for it.
+      def headline = everything? ? "everything (#{everything_reasons.first})" : summary
+
+      # The prediction as text in one of FORMATS, ending in a newline unless empty.
+      def render(format) = public_send(FORMATS.fetch(format))
+
+      def file_list = files.map { |file| "#{file}\n" }.join
+
+      def json_text = "#{to_json}\n"
 
       def to_h
         {
@@ -62,27 +98,22 @@ module Minitest
       def to_json(*) = JSON.pretty_generate(to_h)
 
       def explain
-        lines = []
-        context.each { |key, value| lines << format("%-8s %s", "#{key}:", value) }
-        warnings.each { |warning| lines << "warning: #{warning}" }
-        lines << "" if lines.any?
-        decisions.each do |d|
-          result = case d.outcome
-                   when :everything then "everything"
-                   when :none then "nothing"
-                   else "#{d.tests.size} test file#{"s" unless d.tests.size == 1}"
-                   end
-          lines << "  #{d.change.status.to_s[0].upcase} #{d.change.path} -> #{result}: #{d.reason}"
-        end
-        lines << "" if decisions.any?
+        blocks = [header_lines, decisions.map(&:line)].reject(&:empty?).flat_map { |block| block + [""] }
+        "#{(blocks + selection_lines).join("\n")}\n"
+      end
+
+      # The context (map, base, number of changed files) and the warnings.
+      def header_lines
+        context.map { |key, value| "#{"#{key}:".ljust(8)} #{value}" } + warnings.map { |warning| "warning: #{warning}" }
+      end
+
+      # What was selected, with the reason for each line.
+      def selection_lines
         if everything?
-          lines << "selected everything (#{all_tests.size} test files):"
-          everything_reasons.each { |reason| lines << "  #{reason}" }
+          ["selected everything (#{all_tests.size} test files):", *everything_reasons.map { |reason| "  #{reason}" }]
         else
-          lines << "selected #{files.size} of #{all_tests.size} test files:"
-          files.each { |file| lines << "  #{file}  (#{reasons[file].join("; ")})" }
+          ["selected #{summary}:", *files.map { |file| "  #{file}  (#{reasons[file].join("; ")})" }]
         end
-        "#{lines.join("\n")}\n"
       end
     end
   end

@@ -20,8 +20,8 @@ module Minitest
         out
       end
 
-      def ok?(*args)
-        _out, _err, status = Open3.capture3("git", "-C", root, *args)
+      def ok?(*)
+        _out, _err, status = Open3.capture3("git", "-C", root, *)
         status.success?
       end
 
@@ -35,7 +35,7 @@ module Minitest
 
       def commit_time(rev) = run("show", "-s", "--format=%cI", rev).strip
 
-      def merge_base(a, b) = run("merge-base", a, b).strip
+      def merge_base(left, right) = run("merge-base", left, right).strip
 
       def toplevel = @toplevel ||= run("rev-parse", "--show-toplevel").strip
 

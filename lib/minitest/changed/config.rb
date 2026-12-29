@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "shellwords"
 require "yaml"
 
 module Minitest
@@ -87,6 +88,17 @@ module Minitest
       end
 
       def always_run_tests = expand_tests(always_run)
+
+      # The command for the whole suite, as words.
+      def full_suite_command = Shellwords.split(full_command)
+
+      # The command for a selection, as words: run_command with the files in place of
+      # "{files}", or appended when it has no placeholder.
+      def selection_command(files)
+        words = Shellwords.split(run_command)
+        index = words.index("{files}")
+        index ? words[0...index] + files + words[(index + 1)..] : words + files
+      end
 
       # Test files named by declared rules whose `files` globs match the path.
       def declared_tests(path)

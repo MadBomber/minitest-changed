@@ -23,7 +23,7 @@ class TestRecording < Minitest::Test
     assert_equal [3, 4], map.boot["lib/sample/version.rb"]
     assert_equal [3, 4, 5, 9], map.boot["lib/sample/calculator.rb"], "class and def lines, not method bodies"
     refute map.booted?("lib/sample/report.rb"), "report.rb is loaded lazily by a test"
-    assert map.boot.keys.none? { |file| file.end_with?("_test.rb") }
+    assert(map.boot.keys.none? { |file| file.end_with?("_test.rb") })
   end
 
   def test_two_recordings_of_one_commit_are_identical
@@ -53,7 +53,12 @@ class TestRecording < Minitest::Test
     test = CalculatorLike.new(:test_x)
     entered = Queue.new
     release = Queue.new
-    worker = Thread.new { recorder.around(test) { entered << true; release.pop } }
+    worker = Thread.new do
+      recorder.around(test) do
+        entered << true
+        release.pop
+      end
+    end
     entered.pop
     _out, err = capture_io { recorder.around(test) { :ran } }
     release << true

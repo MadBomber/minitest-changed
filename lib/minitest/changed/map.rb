@@ -31,8 +31,14 @@ module Minitest
 
       def commit = metadata["commit"]
 
+      def short_commit = commit.to_s[0, 12]
+
+      # What `record` and `merge` print about the map they wrote.
+      def description = "#{tests.size} test files, #{metadata["tests"]} tests, commit #{short_commit}"
+
       def commit_time
-        Time.iso8601(metadata["commit_time"]) if metadata["commit_time"]
+        time = metadata["commit_time"]
+        Time.iso8601(time) if time
       rescue ArgumentError
         nil
       end
@@ -61,7 +67,7 @@ module Minitest
       private
 
       def users_index
-        @users_index ||= tests.each_with_object(Hash.new { |h, k| h[k] = [] }) do |(test, used), index|
+        @users_index ||= tests.each_with_object(Hash.new { |hash, file| hash[file] = [] }) do |(test, used), index|
           used.each { |file| index[file] << test }
         end.transform_values(&:sort)
       end

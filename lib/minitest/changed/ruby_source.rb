@@ -14,20 +14,21 @@ module Minitest
       def equivalent?(old_source, new_source)
         return false if old_source.nil? || new_source.nil?
 
-        old_source = old_source.dup.force_encoding(Encoding::UTF_8)
-        new_source = new_source.dup.force_encoding(Encoding::UTF_8)
-        return true if old_source == new_source
-        # Line numbers and the data section are visible to the program.
-        return false if [old_source, new_source].any? { |src| src.match?(/^__END__$|__LINE__/) }
-        return false unless magic_comments(old_source) == magic_comments(new_source)
-
-        old_tree = Ripper.sexp(old_source)
-        new_tree = Ripper.sexp(new_source)
-        return false if old_tree.nil? || new_tree.nil?
-
-        strip(old_tree) == strip(new_tree)
+        old_text, new_text = [old_source, new_source].map { |source| source.dup.force_encoding(Encoding::UTF_8) }
+        old_text == new_text || same_program?(old_text, new_text)
       rescue ArgumentError, EncodingError
         false
+      end
+
+      # Whether two different texts parse to the same syntax tree.
+      def same_program?(old_text, new_text)
+        texts = [old_text, new_text]
+        # Line numbers and the data section are visible to the program.
+        return false if texts.any? { |text| text.match?(/^__END__$|__LINE__/) }
+        return false unless magic_comments(old_text) == magic_comments(new_text)
+
+        old_tree, new_tree = texts.map { |text| Ripper.sexp(text) }
+        !old_tree.nil? && !new_tree.nil? && strip(old_tree) == strip(new_tree)
       end
 
       def magic_comments(source)

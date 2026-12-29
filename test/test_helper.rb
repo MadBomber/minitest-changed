@@ -56,8 +56,8 @@ module SampleProject
       git!(dir, "rev-parse", "HEAD").strip
     end
 
-    def cli(dir, *args, env: {})
-      sh(dir, RbConfig.ruby, EXE, *args, env: env)
+    def cli(dir, *, env: {})
+      sh(dir, RbConfig.ruby, EXE, *, env: env)
     end
 
     # Runs the sample project's suite directly, as the project would without the CLI.

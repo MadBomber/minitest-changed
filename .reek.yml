@@ -1,0 +1,67 @@
+---
+# Reek configuration for minitest-changed.
+#
+# The gate (reek_check in ../dev/quality.loki) fails on any smell Reek
+# reports; there is no baseline of grandfathered smells. Every detector is
+# left at its default except the ones below, each with its reason.
+detectors:
+
+  # nil is a value here: no map, no base branch, old lines git could not
+  # give (a binary file). Checking for it is how those cases are handled.
+  NilCheck:
+    enabled: false
+
+  # Default is 5. Flog is the complexity gate; this catches only outliers.
+  TooManyStatements:
+    max_statements: 10
+
+  # Default is 1 (a second call is a smell). A third call of the same
+  # expression is the point at which a local variable is asked for.
+  DuplicateMethodCall:
+    max_calls: 2
+
+  # Default is 1. Two levels is a block over a collection of collections:
+  # a map of test files to source files, coverage counts per file per line.
+  NestedIterators:
+    max_allowed_nesting: 2
+
+  # Exception variables, and the key and value of a hash block.
+  UncommunicativeVariableName:
+    accept:
+      - _
+      - e
+
+  # The rules ask their questions of the change they are given, option blocks
+  # of the parser, a formatter of the value it formats. That is the design:
+  # Change, Prediction and Map are data, and the classes around them act on it.
+  FeatureEnvy:
+    enabled: false
+
+  # Default is 15. Methods are kept small so each can be tested alone, which
+  # means more of them: one per command in CLI, one per output in Prediction.
+  TooManyMethods:
+    max_methods: 25
+
+  # Default is 4. Prediction is a result record with six parts; Recorder
+  # holds its settings, its coverage strategy, a lock and its state.
+  TooManyInstanceVariables:
+    max_instance_variables: 6
+
+  # A prediction has two shapes, a selection or a fallback to everything,
+  # and each of its outputs says which it is.
+  RepeatedConditional:
+    exclude:
+      - 'Minitest::Changed::Prediction'
+
+  # The recorder talks to a strategy object, so a test can pass a fake one;
+  # start is an instance method for that reason.
+  UtilityFunction:
+    public_methods_only: true
+    exclude:
+      - 'Minitest::Changed::Strategies::Coverage#start'
+
+exclude_paths:
+
+  - test
+  - pkg
+  - tmp

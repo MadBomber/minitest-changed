@@ -1,0 +1,100 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# The small pieces the commands are built from, each on its own.
+class TestParts < Minitest::Test
+  Changed = Minitest::Changed
+
+  def test_plural
+    assert_equal(["0 files", "1 file", "2 files"], [0, 1, 2].map { |count| Changed.plural(count, "file") })
+  end
+
+  def test_selection_command_puts_the_files_at_the_placeholder_or_the_end
+    files = %w[test/a_test.rb test/b_test.rb]
+
+    assert_equal ["runner", *files, "-v"], config("run_command" => "runner {files} -v").selection_command(files)
+    assert_equal ["runner", "-v", *files], config("run_command" => "runner -v").selection_command(files)
+  end
+
+  def test_full_suite_command_is_split_into_words
+    assert_equal ["rake", "test", "a b"], config("full_command" => "rake test 'a b'").full_suite_command
+  end
+
+  def test_hunk_lines
+    assert_equal [7, 8, 9], Changed::Diff.hunk_lines(7, 3)
+    assert_equal [7, 8], Changed::Diff.hunk_lines(7, 0), "an insertion touches the lines on both sides"
+  end
+
+  def test_a_change_with_unknown_old_lines_touches_everything
+    change = Changed::Diff::Change
+
+    assert change.new(old_lines: nil).touches?([1])
+    assert change.new(old_lines: [1, 2]).touches?([2, 3])
+    refute change.new(old_lines: []).touches?([1])
+  end
+
+  def test_median
+    assert_in_delta 0.4, Changed::Replay.median([1.0, 0.2, 0.4])
+    assert_in_delta 0.3, Changed::Replay.median([0.4, 0.2])
+  end
+
+  def test_comparison_reports_escapes
+    comparison = Changed::Comparison.new(prediction("test/a_test.rb"), %w[test/a_test.rb test/b_test.rb])
+
+    assert_equal ["test/b_test.rb"], comparison.escapes
+    assert_equal <<~TEXT, comparison.report
+      selected: 1 of 3 test files
+      failing:  2 test files
+        selected test/a_test.rb
+        ESCAPE   test/b_test.rb
+      escapes:  1
+    TEXT
+  end
+
+  def test_nothing_escapes_a_prediction_of_everything
+    everything = Changed::Prediction.everything(%w[test/a_test.rb], "no map")
+
+    assert_empty Changed::Comparison.new(everything, ["test/z_test.rb"]).escapes
+    assert_equal "everything (no map)", everything.headline
+  end
+
+  def test_render_gives_each_format
+    selected = prediction("test/a_test.rb")
+
+    assert_equal "test/a_test.rb\n", selected.render("files")
+    assert_equal "", prediction.render("files")
+    assert_equal ["test/a_test.rb"], JSON.parse(selected.render("json"))["files"]
+    assert_match(%r{\Aselected 1 of 3 test files:\n  test/a_test\.rb  \(why\)\n\z}, selected.render("explain"))
+  end
+
+  def test_failure_log_reads_a_json_list_or_lines
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "failures")
+      File.write(path, '["test/a_test.rb"]')
+      assert_equal ["test/a_test.rb"], Changed::FailureLog.read(path)
+      File.write(path, "test/a_test.rb\n\n test/b_test.rb \n")
+      assert_equal %w[test/a_test.rb test/b_test.rb], Changed::FailureLog.read(path)
+    end
+  end
+
+  def test_recorder_state_starts_empty_and_counts_runs
+    state = Changed::Recorder::State.fresh
+
+    assert_empty state
+    refute_predicate state, :stale?
+    state.count_run
+    assert_equal 1, state.runs
+    refute_empty state
+  end
+
+  private
+
+  def config(settings) = Changed::Config.new(root: Dir.pwd, settings: settings)
+
+  def prediction(*selected)
+    Changed::Prediction.new(all_tests: %w[test/a_test.rb test/b_test.rb test/c_test.rb]).tap do |prediction|
+      selected.each { |file| prediction.select(file, "why") }
+    end
+  end
+end

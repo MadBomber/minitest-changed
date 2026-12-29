@@ -163,6 +163,13 @@ The table is the original design. As built, it differs in these ways:
   `Paths` (the edges), `FailureLog` (the reporter `compare --run` reads, on
   `MINITEST_CHANGED_FAILURES`), and `Replay`.
 - `record` is a command that runs the suite and merges, not only help text.
+- `WorkingTree` (the prediction for the working tree, with the checks that the
+  map can be trusted) and `Comparison` (failures against a prediction) were
+  split out when the code was brought through the quality gates.
+
+`asgard quality` passes: tests, RuboCop, Reek, Flog, Flay, typos, Bundler
+Audit and Exhale. `.rubocop.yml` and `.reek.yml` hold the settings, each
+exception with its reason.
 
 | Part | Does | Notes |
 |---|---|---|
@@ -236,7 +243,7 @@ released.
 | 4. Run, compare, replay | `run` (hands the files to the project's own test command), `compare` (failures of a full run against a prediction), `replay` (predict each of the last N merges) | A seeded fault in the fixture library is caught by the selective run; a fault hidden from the map shows up as an escape in `compare` | Done. Tests in `test_run_compare_replay.rb` |
 | 5. Prove it on HTMseek | `FileReads` for recordings; rules for JavaScript tests and the two plugin sets; replay over 50 merges; one week of selective runs beside full runs | No unexplained escape in the week; the median selection and the fallback rate are written into the README as measured | Not started |
 
-The whole suite is 64 runs and passes on Minitest 6.1 (`bundle exec rake test`)
+The whole suite is 80 runs and passes on Minitest 6.1 (`bundle exec rake test`)
 and on Minitest 5 (`BUNDLE_GEMFILE=gemfiles/minitest5.gemfile bundle exec rake
 test`), on Ruby 4.1.0. The work is committed and pushed on `develop` and `main`.
 

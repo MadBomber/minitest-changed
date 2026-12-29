@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "json"
-require "set"
 require "fileutils"
 
 module Minitest
@@ -12,6 +11,14 @@ module Minitest
       ENV_KEY = "MINITEST_CHANGED_FAILURES"
 
       attr_reader :path, :files
+
+      # The failing test files a file lists: a JSON list, or one path per line.
+      def self.read(path)
+        text = File.read(path)
+        JSON.parse(text)
+      rescue JSON::ParserError
+        text.lines.map(&:strip).reject(&:empty?)
+      end
 
       def initialize(path, root: Dir.pwd)
         super()

@@ -294,6 +294,14 @@ To run the tests on Minitest 5:
 $ BUNDLE_GEMFILE=gemfiles/minitest5.gemfile bundle exec rake test
 ```
 
+The quality gates (tests, RuboCop, Reek, Flog, Flay, typos and others) run
+through [asgard](https://github.com/MadBomber/asgard) with the shared task files
+from the sibling `dev` repository:
+
+```console
+$ asgard quality
+```
+
 `PLAN.md` holds the design and the remaining work.
 
 ## Contributing

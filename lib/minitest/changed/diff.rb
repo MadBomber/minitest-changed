@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "set"
-
 module Minitest
   module Changed
     # Files changed between a commit and the working tree (or another commit).
@@ -19,10 +17,25 @@ module Minitest
         # Where the file was at the `from` side; the path the map knows it by.
         def source_path = old_path || path
 
+        # Whether the change touches any of the given old line numbers. Unknown lines count as touching.
+        def touches?(lines) = old_lines.nil? || old_lines.intersect?(lines)
+
+        # Why the tests that used this file are selected.
+        def used_reason = deleted? ? "deleted; the tests used it" : "the tests used it"
+
         def to_h = { "path" => path, "status" => status.to_s, "old_path" => old_path }.compact
       end
 
       STATUS = { "A" => :added, "D" => :deleted, "R" => :renamed, "C" => :added }.freeze
+
+      # Status letters that `git diff --name-status` follows with two paths.
+      PAIRED = %w[R C].freeze
+
+      # Old lines of a file the diff has no hunk for. Otherwise unknown (nil): a binary file or a mode change.
+      NO_HUNK = { added: [], renamed: [] }.freeze
+
+      FILE_HEADER = %r{\A--- (?:a/(.*)|/dev/null)$}
+      HUNK_HEADER = /\A@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/
 
       attr_reader :git
 
@@ -33,23 +46,10 @@ module Minitest
       # Changes from `from` to `to`; with `to` nil, to the working tree plus untracked files.
       def changes(from:, to: nil, scope: :map)
         revs = [from, to].compact
-        hunks = self.class.parse_hunks(git.run("diff", "-U0", "-M", "--no-color", "--no-ext-diff", *revs, "--"))
-        entries = self.class.parse_name_status(git.run("diff", "--name-status", "-z", "-M", "--no-color", *revs, "--"))
-        list = entries.map do |status, old, new|
-          old_rel = old && git.relative(old)
-          Change.new(
-            path: git.relative(new),
-            status: status,
-            old_path: status == :renamed ? old_rel : nil,
-            old_lines: old_lines_for(status, hunks, old || new),
-            scope: scope
-          )
-        end
-        if to.nil?
-          git.run("ls-files", "--others", "--exclude-standard", "-z").split("\0").each do |path|
-            list << Change.new(path: git.relative(path), status: :added, old_lines: [], scope: scope)
-          end
-        end
+        hunks = Diff.parse_hunks(git.run("diff", "-U0", "-M", "--no-color", "--no-ext-diff", *revs, "--"))
+        entries = Diff.parse_name_status(git.run("diff", "--name-status", "-z", "-M", "--no-color", *revs, "--"))
+        list = entries.map { |entry| change_for(entry, hunks, scope) }
+        list.concat(untracked(scope)) unless to
         list.sort_by(&:path)
       end
 
@@ -59,62 +59,70 @@ module Minitest
         list = changes(from: map_commit)
         return list unless base && git.commit?(base)
 
-        seen = list.flat_map { |c| [c.path, c.old_path] }.compact.to_set
-        fork_point = git.merge_base(base, "HEAD")
-        changes(from: fork_point, scope: :base).each do |change|
-          next if seen.include?(change.path)
-
-          list << change.tap { |c| c.old_lines = [] }
-        end
-        list.sort_by(&:path)
+        seen = list.flat_map { |change| [change.path, change.old_path] }.compact.to_set
+        branch = changes(from: git.merge_base(base, "HEAD"), scope: :base).reject { |change| seen.include?(change.path) }
+        branch.each { |change| change.old_lines = [] }
+        (list + branch).sort_by(&:path)
       end
 
-      def old_lines_for(status, hunks, path)
-        case status
-        when :added then []
-        when :renamed then hunks[path] || []
-        else hunks[path]
+      # A Change from one [status, old_path, new_path] entry of parse_name_status.
+      def change_for(entry, hunks, scope)
+        status, old, new = entry
+        Change.new(
+          path: git.relative(new),
+          status: status,
+          old_path: (git.relative(old) if status == :renamed),
+          old_lines: hunks.fetch(old) { NO_HUNK[status] },
+          scope: scope
+        )
+      end
+
+      # Files git does not track and does not ignore, as added files.
+      def untracked(scope)
+        git.run("ls-files", "--others", "--exclude-standard", "-z").split("\0").map do |path|
+          Change.new(path: git.relative(path), status: :added, old_lines: [], scope: scope)
         end
       end
 
       # `git diff --name-status -z` output into [status, old_path, new_path] triples.
+      # old_path is nil for an added or copied file.
       def self.parse_name_status(output)
         tokens = output.split("\0")
         entries = []
-        until tokens.empty?
-          code = tokens.shift
-          status = STATUS.fetch(code[0], :modified)
-          if %w[R C].include?(code[0])
-            old, new = tokens.shift(2)
-            entries << (status == :renamed ? [status, old, new] : [status, nil, new])
-          else
-            path = tokens.shift
-            entries << [status, status == :added ? nil : path, path]
-          end
-        end
+        entries << next_entry(tokens) until tokens.empty?
         entries
       end
 
+      # Takes one entry's tokens off the front of the list.
+      def self.next_entry(tokens)
+        code = tokens.shift[0]
+        status = STATUS.fetch(code, :modified)
+        return pair_entry(status, *tokens.shift(2)) if PAIRED.include?(code)
+
+        path = tokens.shift
+        [status, (path unless status == :added), path]
+      end
+
+      def self.pair_entry(status, old, new) = [status, (old if status == :renamed), new]
+
       # `git diff -U0` output into { old_path => [touched old line numbers] }.
-      # A pure insertion after line n touches n and n + 1, so code added next to
-      # a line that ran at boot counts as touching it.
       def self.parse_hunks(output)
-        result = Hash.new { |h, k| h[k] = Set.new }
+        result = Hash.new { |hash, path| hash[path] = Set.new }
         current = nil
         output.each_line do |line|
-          case line
-          when %r{\A--- (?:a/(.*)|/dev/null)$}
-            current = Regexp.last_match(1)&.chomp&.delete_suffix("\t")
-          when /\A@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/
-            next unless current
-
-            start = Regexp.last_match(1).to_i
-            count = (Regexp.last_match(2) || "1").to_i
-            lines = count.zero? ? [start, start + 1] : (start...(start + count)).to_a
-            result[current].merge(lines)
+          if (header = line.match(FILE_HEADER))
+            current = header[1]&.chomp&.delete_suffix("\t")
+          elsif current && (hunk = line.match(HUNK_HEADER))
+            result[current].merge(hunk_lines(hunk[1].to_i, (hunk[2] || 1).to_i))
           end
         end
         result.transform_values { |set| set.to_a.sort }
+      end
+
+      # The old line numbers a hunk header names. A pure insertion after line n touches n
+      # and n + 1, so code added next to a line that ran at boot counts as touching it.
+      def self.hunk_lines(start, count)
+        count.zero? ? [start, start + 1] : (start...(start + count)).to_a
       end
     end
   end

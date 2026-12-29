@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
-require "set"
+require "forwardable"
 
 module Minitest
   module Changed
     # Records, for each test file, the project files its tests executed, and the lines run at boot.
     # Active only when MINITEST_CHANGED_RECORD names a directory.
     class Recorder
+      extend Forwardable
+
       ENV_KEY = "MINITEST_CHANGED_RECORD"
 
       PARALLEL_MESSAGE = "tests ran at the same time in threads; coverage is per process, so a " \
@@ -23,25 +25,45 @@ module Minitest
         end
       end
 
-      attr_reader :config, :dir, :coverage, :tests, :boot, :runs, :error
+      # What one process has recorded so far. A forked worker starts a new one.
+      State = Struct.new(:pid, :tests, :boot, :runs, :error, :written) do
+        def self.fresh = new(Process.pid, Hash.new { |hash, file| hash[file] = Set.new }, nil, 0, nil, false)
 
-      def initialize(config:, dir:, coverage: nil)
+        # True in a forked worker, which inherits its parent's state.
+        def stale? = pid != Process.pid
+
+        def empty? = runs.zero? && error.nil?
+
+        def count_run = self.runs += 1
+      end
+
+      attr_reader :config, :dir, :coverage
+
+      def_delegators :@state, :tests, :boot, :runs, :error
+
+      # The strategy that reads Ruby's line coverage for the project's own files.
+      def self.coverage_for(config)
+        Strategies::Coverage.new(root: config.root, exclude: config.method(:record_excluded?))
+      end
+
+      def initialize(config:, dir:, coverage: Recorder.coverage_for(config))
+        root = config.root
         @config = config
-        @dir = File.expand_path(dir, config.root)
-        @paths = Paths.new(config.root)
-        @coverage = coverage || Strategies::Coverage.new(root: config.root, exclude: ->(path) { config.record_excluded?(path) })
+        @dir = File.expand_path(dir, root)
+        @paths = Paths.new(root)
+        @coverage = coverage
         @mutex = Mutex.new
-        reset
+        @state = State.fresh
       end
 
       def start = coverage.start
 
-      def around(test)
-        forked if Process.pid != @pid
-        return fail_with(PARALLEL_MESSAGE) { yield } unless @mutex.try_lock
+      def around(test, &)
+        forked if @state.stale?
+        return fail_with(PARALLEL_MESSAGE, &) unless @mutex.try_lock
 
         begin
-          record(test) { yield }
+          record(test, &)
         ensure
           @mutex.unlock
         end
@@ -57,9 +79,9 @@ module Minitest
       end
 
       def write
-        return if @written || (runs.zero? && error.nil?)
+        return if @state.written || @state.empty?
 
-        @written = true
+        @state.written = true
         Store.write_part(dir, to_h)
       end
 
@@ -77,7 +99,7 @@ module Minitest
 
       # The test file a test belongs to: where its method is defined, or where its class is.
       def test_file_for(test)
-        method_file = (test.method(test.name).source_location&.first rescue nil)
+        method_file = test.method(test.name).source_location&.first rescue nil
         class_file = class_location(test.class)
         candidates = [method_file, class_file].compact.filter_map { |path| @paths.relative(path) }
         candidates.find { |path| config.test_file?(path) } || candidates.first || method_file || "unknown"
@@ -85,30 +107,29 @@ module Minitest
 
       private
 
-      def reset
-        @pid = Process.pid
-        @tests = Hash.new { |h, k| h[k] = Set.new }
-        @boot = nil
-        @runs = 0
-        @error = nil
-        @written = false
-      end
-
+      # Runs the test between two coverage snapshots and notes the files whose counts grew.
       def record(test)
         return yield if error
 
         before = snapshot
         return yield unless before
 
-        @boot ||= Strategies::Coverage.executed_lines(before).reject { |file, _| config.test_file?(file) }
+        @state.boot ||= boot_lines(before)
         result = yield
         after = snapshot
-        return result unless after
-
-        file = test_file_for(test)
-        @tests[file].merge(Strategies::Coverage.touched(before, after) - [file])
-        @runs += 1
+        note(test, before, after) if after
         result
+      end
+
+      # The lines that ran before the first test, test files left out.
+      def boot_lines(counts)
+        Strategies::Coverage.executed_lines(counts).reject { |file, _lines| config.test_file?(file) }
+      end
+
+      def note(test, before, after)
+        file = test_file_for(test)
+        tests[file].merge(Strategies::Coverage.touched(before, after) - [file])
+        @state.count_run
       end
 
       def snapshot
@@ -117,9 +138,10 @@ module Minitest
         fail_with(e.message) { nil }
       end
 
+      # Notes the first failure, says it once, and lets the test run unrecorded.
       def fail_with(message)
-        unless @error
-          @error = message
+        unless error
+          @state.error = message
           $stderr.puts "minitest-changed: #{message}"
         end
         yield
@@ -127,7 +149,7 @@ module Minitest
 
       # A forked worker starts its own record and writes it when it exits.
       def forked
-        reset
+        @state = State.fresh
         at_exit { write }
       end
 

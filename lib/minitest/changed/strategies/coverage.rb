@@ -21,8 +21,6 @@ module Minitest
           :started
         end
 
-        def running? = ::Coverage.running?
-
         # { "lib/a.rb" => [nil, 1, 0, ...] } for project files only.
         def snapshot
           ::Coverage.peek_result.each_with_object({}) do |(abs, data), out|
@@ -47,14 +45,14 @@ module Minitest
         def self.touched(before, after)
           after.filter_map do |file, counts|
             prev = before[file]
-            file if counts.each_with_index.any? { |count, i| count && count > ((prev && prev[i]) || 0) }
+            file if counts.each_with_index.any? { |count, index| count && count > ((prev && prev[index]) || 0) }
           end.sort
         end
 
         # { file => [line numbers that ran] }, 1-based.
         def self.executed_lines(snapshot)
           snapshot.each_with_object({}) do |(file, counts), out|
-            lines = counts.each_with_index.filter_map { |count, i| i + 1 if count&.positive? }
+            lines = counts.each_with_index.filter_map { |count, index| index + 1 if count&.positive? }
             out[file] = lines if lines.any?
           end
         end

@@ -36,5 +36,5 @@ class TestChanged < Minitest::Test
 
   private
 
-  def normalize(output) = output.gsub(/[\d.]+(s| runs\/s| assertions\/s)/, "N\\1")
+  def normalize(output) = output.gsub(%r{[\d.]+(s| runs/s| assertions/s)}, "N\\1")
 end
