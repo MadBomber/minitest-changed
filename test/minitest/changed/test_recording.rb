@@ -19,10 +19,9 @@ class TestRecording < Minitest::Test
     assert_equal 7, map.metadata["tests"]
   end
 
-  def test_boot_holds_the_lines_run_before_the_first_test_and_no_test_files
+  def test_boot_holds_the_lines_run_at_load_and_no_test_files
     assert_equal [3, 4], map.boot["lib/sample/version.rb"]
     assert_equal [3, 4, 5, 9], map.boot["lib/sample/calculator.rb"], "class and def lines, not method bodies"
-    refute map.booted?("lib/sample/report.rb"), "report.rb is loaded lazily by a test"
     assert(map.boot.keys.none? { |file| file.end_with?("_test.rb") })
   end
 

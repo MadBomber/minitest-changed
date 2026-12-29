@@ -1,5 +1,32 @@
 ## [Unreleased]
 
+### Fixed
+
+Each of these let a failing test stay out of a selection. Record a new map
+to get the corrected boot lines.
+
+- A map recorded in forked workers has the boot lines of a map recorded in
+  one process. Ruby empties the line counts of a forked child, so `boot`
+  held only what a worker ran before its first test, and a changed constant
+  selected a few test files in place of everything. The recorder now notes
+  the lines run so far before each fork (`Process._fork`), and every worker
+  starts from them. (#6)
+- The load-time lines of a file that a test loaded (`autoload`, Zeitwerk
+  without eager loading, a `require` inside a method) are boot lines. Before,
+  they counted as lines of the test that happened to load the file, so a
+  changed constant selected that test alone, and the map changed with the
+  order of the run. That test is credited with the file only if it ran a
+  line inside a method or a block. (#7)
+- Every line of a statement that ran at load is a boot line. Coverage counts
+  a statement on one line, so a change on another line of a heredoc, an array
+  or a hash constant selected only the tests that executed the file. (#8)
+
+### Changed
+
+- The gem depends on `prism`, to find the lines of a statement. It is a
+  default gem from Ruby 3.3.
+- The README says when two recordings of one commit give the same map.
+
 ## [0.0.3] - 2026-12-28
 
 ### Fixed

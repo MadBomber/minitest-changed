@@ -12,6 +12,7 @@ rules:
   - files: ["lib/**", "bin/**", "test/fixtures/**"]
     tests:
       - test/minitest/test_changed.rb
+      - test/minitest/changed/test_load_time.rb
       - test/minitest/changed/test_predictor.rb
       - test/minitest/changed/test_recording.rb
       - test/minitest/changed/test_run_compare_replay.rb

@@ -52,9 +52,14 @@ module Minitest
         # { file => [line numbers that ran] }, 1-based.
         def self.executed_lines(snapshot)
           snapshot.each_with_object({}) do |(file, counts), out|
-            lines = counts.each_with_index.filter_map { |count, index| index + 1 if count&.positive? }
+            lines = line_numbers(counts)
             out[file] = lines if lines.any?
           end
+        end
+
+        # The numbers of the lines that ran, 1-based, from one file's counts.
+        def self.line_numbers(counts)
+          counts.each_with_index.filter_map { |count, index| index + 1 if count&.positive? }
         end
       end
     end

@@ -159,6 +159,76 @@ class TestParts < Minitest::Test
     end
   end
 
+  SOURCE = <<~'RUBY'
+    module Sample
+      # About the list.
+      LIST = [
+        "a",
+        "b"
+      ].freeze
+      TEXT = <<~WORDS
+        one #{LIST.size}
+        two
+      WORDS
+      HANDLERS = {
+        short: ->(x) { x + 1 },
+        long: ->(x) {
+          x + 2
+        },
+      }.freeze
+      COUNT =
+        LIST.size
+      def self.one = 1
+
+      def self.two(first,
+                   second)
+        first + second
+      end
+
+      [1].each do |number|
+        puts number
+      end
+    end
+  RUBY
+
+  def test_statements_take_a_statement_of_several_lines_whole
+    statements = Changed::Statements.parse(SOURCE)
+
+    assert_equal [3, 4, 5, 6], statements.complete([4]), "coverage counts this array on its second line"
+    assert_equal [7, 8, 9, 10], statements.complete([7]), "a heredoc ends where its closing word is"
+    assert_equal [17, 18], statements.complete([18])
+    assert_equal [1], statements.complete([1]), "a module's body and the comment in it are not the module line"
+    assert_equal [21, 22], statements.complete([21]), "a method's parameters, not its body"
+    assert_equal [2, 20, 30], statements.complete([30, 2, 20]), "lines of no statement stay as they are"
+  end
+
+  def test_statements_leave_a_body_that_did_not_run_out_of_its_statement
+    statements = Changed::Statements.parse(SOURCE)
+
+    assert_equal [11, 12, 13, 15, 16], statements.complete([12]), "the lambda of several lines runs later"
+    assert_equal [14], statements.complete([14])
+    assert_equal [26], statements.complete([26]), "the block and its end are not the line that calls it"
+  end
+
+  def test_statements_tell_the_load_from_what_runs_later
+    statements = Changed::Statements.parse(SOURCE)
+
+    assert_equal [1, 3, 19, 21, 26, 27], statements.load_lines([1, 3, 19, 21, 23, 26, 27])
+    refute statements.later?([1, 3, 12, 19, 21, 26]), "one line holds a body and the statement that makes it"
+    assert statements.later?([23]), "a method body"
+    assert statements.later?([14]), "a lambda body"
+    assert statements.later?([27]), "a block body"
+  end
+
+  def test_statements_are_nil_for_what_cannot_be_read_as_ruby
+    assert_nil Changed::Statements.parse("def broken(")
+    assert_nil Changed::Statements.read(File.join(Dir.pwd, "no/such/file.rb"))
+  end
+
+  def test_line_numbers_are_the_lines_that_ran
+    assert_equal [2, 4], Changed::Strategies::Coverage.line_numbers([nil, 1, 0, 3])
+  end
+
   def test_recorder_state_starts_empty_and_counts_runs
     state = Changed::Recorder::State.fresh
 

@@ -3,6 +3,7 @@ PATH
   specs:
     minitest-changed (0.0.3)
       minitest (>= 5.16, < 7)
+      prism (>= 0.19)
 
 GEM
   remote: https://rubygems.org/

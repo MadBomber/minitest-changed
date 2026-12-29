@@ -25,14 +25,18 @@ module Minitest
         install(rec)
       end
 
-      # Makes `rec` the recorder every test reports to, and has it write when the run ends.
+      # Makes `rec` the recorder every test and every fork reports to, and has it write
+      # when the run ends.
       def install(rec)
         @recorder = rec
-        test_class = Minitest::Test
-        hook = Recorder::Hook
-        test_class.prepend(hook) unless test_class.ancestors.include?(hook)
+        prepend_once(Minitest::Test, Recorder::Hook)
+        prepend_once(Process.singleton_class, Recorder::ForkHook)
         Minitest.after_run { rec.write }
         rec
+      end
+
+      def prepend_once(target, hook)
+        target.prepend(hook) unless target.ancestors.include?(hook)
       end
 
       # Called by Minitest through plugin_changed_init.
@@ -82,6 +86,7 @@ require_relative "changed/diff"
 require_relative "changed/map"
 require_relative "changed/store"
 require_relative "changed/strategies/coverage"
+require_relative "changed/statements"
 require_relative "changed/test_files"
 require_relative "changed/recorder"
 require_relative "changed/failure_log"

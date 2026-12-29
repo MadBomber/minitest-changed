@@ -35,4 +35,5 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
 
   spec.add_dependency "minitest", ">= 5.16", "< 7"
+  spec.add_dependency "prism", ">= 0.19" # a default gem from Ruby 3.3
 end

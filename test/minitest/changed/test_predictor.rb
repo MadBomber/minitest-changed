@@ -74,7 +74,11 @@ class TestPredictor < Minitest::Test
     assert_selects ["test/calculator_test.rb", "test/inventory_test.rb"], predict
   end
 
+  # A file with no boot lines: one a test loaded, in a map recorded before 0.0.4.
   def test_a_deleted_source_file_in_the_map_selects_the_test_files_that_used_it
+    recorded = JSON.parse(File.read(config.map_path))
+    recorded["boot"].delete("lib/sample/report.rb")
+    File.write(config.map_path, JSON.generate(recorded))
     delete("lib/sample/report.rb")
     prediction = predict
     assert_selects ["test/inventory_test.rb"], prediction

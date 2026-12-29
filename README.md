@@ -120,7 +120,10 @@ $ minitest-changed merge
 
 Each process writes its own part file, so a suite that runs in forked workers
 can be recorded; `merge` joins the parts. `merge` refuses parts that name
-different commits.
+different commits. Ruby empties the line counts of a forked child, so the
+recorder notes the lines run so far before each fork and every worker starts
+from them: a map recorded in workers has the boot lines of a map recorded in
+one process.
 
 A run in which tests execute at the same time in threads cannot be recorded,
 because coverage is counted per process. The recorder detects this, reports it,
@@ -144,7 +147,17 @@ require `minitest/changed` at the top of `test_helper.rb`, before the test
 files load. A class reopened in several test files keeps each file's tests
 with that file.
 
-Two recordings of the same commit produce the same map, byte for byte.
+A file may be loaded in the middle of the run, by the first test that names
+one of its constants (`autoload`, Zeitwerk without eager loading, a `require`
+inside a method). Which test that is depends on the order of the run, so the
+load does not count as that test using the file. The lines of the file that
+ran in that test and are outside every method body go to `boot`. The test is
+credited with the file only if it also ran a line inside a method or a block.
+
+Two recordings of the same commit produce the same map, byte for byte, when
+the same code runs in each test whatever the order of the run. Code that runs
+once per process inside a method, such as a memoized value, is credited to
+whichever test ran it first, and that can differ between two recordings.
 
 ### The map
 
@@ -152,8 +165,11 @@ The map is a JSON file with four parts:
 
 - `metadata`: the commit it describes, that commit's time, the Ruby and Minitest
   versions, and the number of tests run.
-- `boot`: for each project file, the lines that ran before the first test
-  started (requires, class bodies, constants).
+- `boot`: for each project file, the lines that ran when the file was loaded
+  (requires, class bodies, constants): the lines that ran before the first
+  test started, and the load-time lines of a file a test loaded. A statement
+  written over several lines, such as a heredoc or a long array, is there with
+  all its lines.
 - `tests`: for each test file, the project files its tests executed.
 - `runs`: for each test file, the number of tests it ran. `replay` uses it to
   weigh a selection by tests. A map recorded by version 0.0.1 has no `runs`;
@@ -245,10 +261,13 @@ Notes on the rules:
 - **Rule 3** compares the syntax trees of the old and new file. A change to a
   magic comment such as `frozen_string_literal`, and any change to a file that
   uses `__LINE__` or `__END__`, counts as a real change.
-- **Rule 4** exists because a line that runs at load time runs once, before any
-  test, so the map cannot say which tests depend on it. Code inserted next to a
-  boot line counts as touching it. Deleting a file that ran at boot matches this
-  rule too.
+- **Rule 4** exists because a line that runs at load time runs once, so the map
+  cannot say which tests depend on it. Code inserted next to a boot line counts
+  as touching it. Deleting a file that ran at boot matches this rule too.
+  Coverage counts a statement on one of its lines only; the recorder reads the
+  file with Prism and takes every line of a statement that ran. The body of a
+  method, of a block or of a lambda written over several lines is not part of
+  the statement around it: its lines are boot lines only if they ran at load.
 - **Rule 9** is the safety net. A file the map has never seen, which no setting
   explains, selects the whole suite.
 

@@ -25,9 +25,23 @@ module Minitest
         end
       end
 
+      # Prepended to Process's singleton class. Ruby empties the line counts of a forked
+      # child, so the lines run so far are kept for the child before each fork.
+      module ForkHook
+        def _fork
+          Changed.recorder&.before_fork
+          super
+        end
+      end
+
       # What one process has recorded so far. A forked worker starts a new one.
-      State = Struct.new(:pid, :tests, :counts, :boot, :runs, :error, :written) do
-        def self.fresh = new(Process.pid, Hash.new { |hash, file| hash[file] = Set.new }, Hash.new(0), nil, 0, nil, false)
+      # `boot` is the lines run before the first test; `loads` the load-time lines of
+      # the files a test loaded; `inherited` the lines a parent process ran before it
+      # forked this one, and the lines this one hands down in turn.
+      State = Struct.new(:pid, :tests, :counts, :boot, :loads, :inherited, :runs, :error, :written) do
+        def self.fresh(inherited = {}) = new(Process.pid, sets, Hash.new(0), nil, sets, inherited, 0, nil, false)
+
+        def self.sets = Hash.new { |hash, file| hash[file] = Set.new }
 
         # True in a forked worker, which inherits its parent's state.
         def stale? = pid != Process.pid
@@ -43,12 +57,15 @@ module Minitest
 
       attr_reader :config, :dir, :coverage
 
-      def_delegators :@state, :tests, :counts, :boot, :runs, :error
+      def_delegators :@state, :tests, :counts, :boot, :loads, :runs, :error
 
       # The strategy that reads Ruby's line coverage for the project's own files.
       def self.coverage_for(config)
         Strategies::Coverage.new(root: config.root, exclude: config.method(:record_excluded?))
       end
+
+      # Two { file => line numbers } records as one.
+      def self.join(first, second) = first.merge(second) { |_file, lines, more| (lines | more).sort }
 
       def initialize(config:, dir:, coverage: Recorder.coverage_for(config))
         root = config.root
@@ -81,10 +98,44 @@ module Minitest
         end
       end
 
+      # Called in the parent before every fork: keeps the lines run so far, which the
+      # child's coverage will no longer hold. A fork must not fail because of recording.
+      def before_fork
+        @state.inherited = boot_so_far
+      rescue StandardError
+        nil
+      end
+
+      # The lines run before this process's first test, or up to now when it has run
+      # none, with the lines a parent process handed down.
+      def boot_so_far
+        return boot if boot && !@state.stale?
+
+        inherited = @state.inherited
+        counts = snapshot
+        counts ? Recorder.join(inherited, boot_lines(counts)) : inherited
+      end
+
+      # The map's boot section: the lines run before the first test and the load-time
+      # lines of the files a test loaded, each statement taken whole.
+      def load_time_lines
+        lines = Recorder.join(boot || {}, loads.transform_values(&:to_a))
+        lines.to_h { |file, numbers| [file, whole_statements(file, numbers)] }
+      end
+
+      # The lines, with the other lines of every statement that is written on several.
+      def whole_statements(file, lines)
+        statements = statements_of(file)
+        statements ? statements.complete(lines) : lines.sort
+      end
+
+      # The parse of a project file, or nil when it cannot be read as Ruby.
+      def statements_of(file) = Statements.read(File.join(config.root, file))
+
       def to_h
         {
           "metadata" => metadata,
-          "boot" => boot || {},
+          "boot" => load_time_lines,
           "tests" => tests.transform_values { |files| files.to_a.sort }.sort.to_h,
           "runs" => counts.sort.to_h,
           "error" => error
@@ -122,7 +173,7 @@ module Minitest
         before = snapshot
         return yield unless before
 
-        @state.boot ||= boot_lines(before)
+        @state.boot ||= Recorder.join(@state.inherited, boot_lines(before))
         result = yield
         after = snapshot
         note(test, before, after) if after
@@ -134,10 +185,24 @@ module Minitest
         Strategies::Coverage.executed_lines(counts).reject { |file, _lines| config.test_file?(file) }
       end
 
+      # A file the test loaded is credited to the test only when the test ran more of
+      # it than the load: which test loads a file is a matter of the order of the run.
       def note(test, before, after)
         file = test_file_for(test)
-        tests[file].merge(Strategies::Coverage.touched(before, after) - [file])
+        touched = Strategies::Coverage.touched(before, after) - [file]
+        used, loaded = touched.partition { |path| before.key?(path) || config.test_file?(path) }
+        tests[file].merge(used, loaded.select { |path| note_load(path, after[path]) })
         @state.count_run(file)
+      end
+
+      # Keeps the load-time lines of a file a test loaded. True when the lines that ran
+      # go beyond the load, into a method or a block. A file that cannot be read as
+      # Ruby counts both ways.
+      def note_load(path, counts)
+        lines = Strategies::Coverage.line_numbers(counts)
+        statements = statements_of(path)
+        loads[path].merge(statements ? statements.load_lines(lines) : lines)
+        statements.nil? || statements.later?(lines)
       end
 
       # The first failure stops recording for the rest of the run, so the message names
@@ -162,9 +227,10 @@ module Minitest
         yield
       end
 
-      # A forked worker starts its own record and writes it when it exits.
+      # A forked worker starts its own record, from the lines its parent ran, and
+      # writes it when it exits.
       def forked
-        @state = State.fresh
+        @state = State.fresh(@state.inherited)
         at_exit { write }
       end
     end
