@@ -18,7 +18,7 @@ module Minitest
         "predict" => "print the test files the changes select",
         "run" => "run the selected test files with the project's own command",
         "compare" => "report failing test files that the prediction did not select (escapes)",
-        "replay" => "predict each of the last N merges into the base branch"
+        "replay" => "predict each of the last N merges or commits of the base branch"
       }.freeze
 
       RECORD_BANNER = <<~TEXT.freeze
@@ -200,11 +200,12 @@ module Minitest
       end
 
       def cmd_replay(argv)
-        banner = "Usage: minitest-changed replay [-n N] [--base BRANCH] [--all-commits] [--format text|json]"
+        banner = "Usage: minitest-changed replay [-n N] [--base BRANCH] [--all-commits | --branch-commits] [--format text|json]"
         chosen = options(argv, banner, n: 50, format: "text") do |parser|
-          parser.on("-n N", Integer, "number of merges (default: 50)")
+          parser.on("-n N", Integer, "number of commits (default: 50)")
           parser.on("--base BRANCH", "branch to walk (default: base_branch or origin/HEAD)")
           parser.on("--all-commits", "replay every first-parent commit, not only merges")
+          parser.on("--branch-commits", "replay the commits made on branches: every commit that is not a merge")
           parser.on("--format FORMAT", %w[text json])
         end
         rows = replay_rows(chosen)
@@ -215,7 +216,7 @@ module Minitest
         map = Map.load(config.map_path) or raise Error, "no map at #{config.map}; record one first"
         git = Git.new(config.root)
         base = [chosen[:base], config.base_branch, git.default_base, "HEAD"].compact.first
-        filter = chosen[:'all-commits'] ? Replay::EVERY_COMMIT : Replay::MERGES
+        filter = Replay.filter(chosen)
         Replay.new(config: config, map: map, git: git).rows(base: base, count: chosen[:n], filter: filter)
       end
     end

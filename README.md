@@ -16,7 +16,8 @@ does this for RSpec.
 
 ## Status
 
-Version 0.0.1, not yet published to RubyGems. Recording, prediction and the six
+Version 0.0.1 is the first release, on
+[RubyGems](https://rubygems.org/gems/minitest-changed). Recording, prediction and the six
 commands below are implemented and tested against a small sample project, on
 Minitest 5 and Minitest 6. The gem has not yet been measured on a large suite,
 so this README makes no claim about how much time it saves. `replay` and
@@ -34,7 +35,7 @@ Add the gem to the test group of the project's Gemfile:
 
 ```ruby
 group :test do
-  gem "minitest-changed", github: "MadBomber/minitest-changed"
+  gem "minitest-changed"
 end
 ```
 
@@ -100,7 +101,7 @@ command has its own `--help`.
 | `predict [--format files\|explain\|json] [--base BRANCH]` | Prints the selected test files, one per line. `explain` adds the rule that decided each changed file; `json` gives the same as data. |
 | `run [--dry-run] [--base BRANCH]` | Runs the selected test files with `run_command`, or `full_command` when everything is selected. `--dry-run` prints the command instead. |
 | `compare [--failures FILE] [--run] [TEST_FILE...]` | Compares the test files that failed in a full run with the prediction. A failing file the prediction did not select is an *escape*. |
-| `replay [-n N] [--base BRANCH] [--all-commits] [--format text\|json]` | Predicts each of the last N merges into the base branch with the current map. |
+| `replay [-n N] [--base BRANCH] [--all-commits \| --branch-commits] [--format text\|json]` | Predicts each of the last N merges into the base branch, or of its commits, with the current map. |
 
 Exit status: `run` returns 0 when the tests pass or nothing was selected, 1 when
 they fail. `compare` returns 1 when there is an escape. `record` returns 1 when
@@ -125,17 +126,28 @@ A run in which tests execute at the same time in threads cannot be recorded,
 because coverage is counted per process. The recorder detects this, reports it,
 and no map is written. Record with `MT_CPU=1` and without `parallelize_me!`.
 
+A test that runs another test inside itself, in the same thread, is recorded.
+What the inner test executes counts for the outer one.
+
+A test method inherited from a base class, or from a module of shared tests, is
+credited to the file of the class that runs it, not to the file the method is
+written in. So a base class may live in a file that matches `test_globs`: a
+change to code its tests use selects every file with a subclass.
+
 Two recordings of the same commit produce the same map, byte for byte.
 
 ### The map
 
-The map is a JSON file with three parts:
+The map is a JSON file with four parts:
 
 - `metadata`: the commit it describes, that commit's time, the Ruby and Minitest
   versions, and the number of tests run.
 - `boot`: for each project file, the lines that ran before the first test
   started (requires, class bodies, constants).
 - `tests`: for each test file, the project files its tests executed.
+- `runs`: for each test file, the number of tests it ran. `replay` uses it to
+  weigh a selection by tests. A map recorded by version 0.0.1 has no `runs`;
+  it still works, without that figure.
 
 Prediction diffs from the map's commit to the working tree, so edits made since
 the recording count whether or not they are committed. The selection grows as
@@ -161,10 +173,35 @@ The failing files can also come from a file (`--failures`, a JSON list or one
 path per line) or from the arguments. When the prediction selects everything,
 nothing can escape.
 
-`replay` walks the first-parent history of the base branch and predicts each
-merge (or each commit, with `--all-commits`) against its first parent. Each row
-shows the number of changed files and the selection; the last line gives the
-median share of the suite selected and the rate of fallbacks to everything.
+`replay` predicts past commits with the current map, each against its first
+parent. Which commits is a choice of three:
+
+| Option | Commits replayed |
+|---|---|
+| none | the merges on the first-parent line of the base branch |
+| `--all-commits` | every commit on that first-parent line |
+| `--branch-commits` | every commit reachable from the base branch that is not a merge |
+
+On a base branch that receives its work as merged pull requests, nearly every
+first-parent commit is a merge, so the first two give almost the same rows. A
+merge is also the coarsest unit: it changes many files, and one of them often
+selects everything. `--branch-commits` replays the commits made on the
+branches, which is closer to how the gem is used.
+
+Each row shows the number of changed files and the selection. The summary
+gives:
+
+- `median_share`: the median share of the test files selected;
+- `median_test_share`: the same, weighted by the number of tests each test
+  file ran when the map was recorded;
+- `fallbacks` and `fallback_rate`: how often everything was selected;
+- `fallback_reasons` and `fallback_files`: for those fallbacks, a tally of
+  the rule that caused each and of the first file it applied to.
+
+The two tallies show which `rules`, `naming` and `unmapped_ok` entries a
+project still needs: a file that keeps appearing there is one the map cannot
+explain.
+
 Replay uses the current map for every commit, so the boot-line check is
 approximate for older commits.
 

@@ -21,6 +21,7 @@ require "minitest/autorun"
 module SampleProject
   GEM_ROOT = File.expand_path("..", __dir__)
   FIXTURE = File.join(GEM_ROOT, "test/fixtures/sample")
+  EXTRAS = File.join(GEM_ROOT, "test/fixtures/extras")
   EXE = File.join(GEM_ROOT, "bin/minitest-changed")
   GIT_IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"].freeze
 
@@ -110,6 +111,16 @@ module SampleProject
     end
 
     def delete(path) = File.delete(File.join(@project, path))
+
+    # Copies files from test/fixtures/extras into the project, commits them and records
+    # a new map. Returns what `record` printed.
+    def add_extras(*paths)
+      paths.each { |path| write(path, File.read(File.join(SampleProject::EXTRAS, path))) }
+      commit!(@project, "extras")
+      out, status = cli(@project, "record")
+      assert status.success?, out
+      out
+    end
 
     def config(settings = {})
       base = Minitest::Changed::Config.load(@project)

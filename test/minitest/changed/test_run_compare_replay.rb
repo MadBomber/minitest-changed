@@ -198,7 +198,39 @@ class TestReplay < Minitest::Test
     assert_match(/not in the map/, newest["reason"])
     assert_equal [formatter[0, 12], "formatter", 1, 2, 5, false],
                  older.values_at("commit", "subject", "changed", "selected", "total", "everything")
-    assert_equal({ "commits" => 2, "median_share" => 0.7, "fallbacks" => 1, "fallback_rate" => 0.5 }, data["summary"])
+    assert_equal ["config/settings.yml", "not in the map", 7, 7], newest.values_at("file", "rule", "selected_tests", "total_tests")
+    assert_equal [nil, 2, 7], older.values_at("file", "selected_tests", "total_tests")
+    assert_equal(
+      {
+        "commits" => 2, "median_share" => 0.7, "median_test_share" => 0.643, "fallbacks" => 1, "fallback_rate" => 0.5,
+        "fallback_reasons" => { "not in the map" => 1 }, "fallback_files" => { "config/settings.yml" => 1 }
+      },
+      data["summary"]
+    )
+  end
+
+  def test_the_text_output_tallies_the_reasons_for_everything
+    write("config/settings.yml", "a: 1\n")
+    commit!(@project, "settings")
+    out, status = cli(@project, "replay", "--all-commits", "-n", "1")
+
+    assert status.success?, out
+    assert_includes out, "fallback reasons:\n     1  not in the map\nfallback files:\n     1  config/settings.yml\n"
+  end
+
+  # Issue 3: a base branch that takes its work as merges has nearly nothing else on its first-parent line.
+  def test_branch_commits_replays_the_commits_made_on_a_branch
+    git!(@project, "checkout", "-q", "-b", "feature")
+    edit("lib/sample/formatter.rb") { |s| s.sub("capitalize", "capitalize.itself") }
+    commit!(@project, "formatter")
+    write("NOTES.md", "notes\n")
+    commit!(@project, "notes")
+    git!(@project, "checkout", "-q", "main")
+    git!(@project, "merge", "-q", "--no-ff", "-m", "Merge feature", "feature")
+
+    assert_equal ["Merge feature", "initial"], replayed_subjects("--all-commits")
+    assert_equal %w[notes formatter initial], replayed_subjects("--branch-commits")
+    assert_equal %w[notes formatter], replayed_subjects("--branch-commits", "-n", "2")
   end
 
   def test_only_merges_are_replayed_by_default
@@ -214,7 +246,8 @@ class TestReplay < Minitest::Test
 
     assert_equal 1, rows.size
     assert_match(%r{\A\h{12}\s+1 changed\s+2/5\s+Merge feature$}, rows.first)
-    assert_match(/^commits: 1  median_share: 0\.4  fallbacks: 0  fallback_rate: 0\.0$/, out)
+    assert_match(/^commits: 1  median_share: 0\.4  median_test_share: 0\.286  fallbacks: 0  fallback_rate: 0\.0$/, out)
+    refute_match(/fallback reasons/, out)
   end
 
   def test_the_first_commit_is_compared_with_an_empty_tree
@@ -247,10 +280,13 @@ class TestReplay < Minitest::Test
   end
 
   def test_summary_takes_the_median_share_and_counts_fallbacks
-    rows = [row(1, 5), row(5, 5, everything: true), row(2, 5)]
+    rows = [row(1, 5), row(5, 5, everything: true, rule: "not in the map", file: "a.yml"), row(2, 5)]
 
     assert_equal(
-      { "commits" => 3, "median_share" => 0.4, "fallbacks" => 1, "fallback_rate" => 0.333 },
+      {
+        "commits" => 3, "median_share" => 0.4, "fallbacks" => 1, "fallback_rate" => 0.333,
+        "fallback_reasons" => { "not in the map" => 1 }, "fallback_files" => { "a.yml" => 1 }
+      },
       Minitest::Changed::Replay.summary(rows)
     )
   end
@@ -261,7 +297,13 @@ class TestReplay < Minitest::Test
 
   private
 
-  def row(selected, total, everything: false)
-    Row.new(commit: "c", subject: "s", changed: 1, selected: selected, total: total, everything: everything)
+  def row(selected, total, **rest)
+    Row.new(commit: "c", subject: "s", changed: 1, selected: selected, total: total, everything: false, **rest)
+  end
+
+  def replayed_subjects(*options)
+    out, status = cli(@project, "replay", "--format", "json", *options)
+    assert status.success?, out
+    JSON.parse(out).fetch("rows").map { |row| row["subject"] }
   end
 end
